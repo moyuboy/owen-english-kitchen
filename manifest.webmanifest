@@ -1,0 +1,20 @@
+{
+  "name": "Owen英语私厨",
+  "short_name": "Owen英语私厨",
+  "description": "Owen英语私厨：面向中国销售人员的移动英语学习应用，覆盖商务销售与日常口语，支持离线学习、高清公仔装扮与学习记录备份恢复。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f8f4",
+  "theme_color": "#143f35",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

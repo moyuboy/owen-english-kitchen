@@ -1,0 +1,868 @@
+(() => {
+'use strict';
+const appName = document.title;
+const business = [...FOOD, ...SALES];
+const courses = [...business, ...DAILY];
+const catalog = new Map(courses.map((c) => [c.id, c]));
+const courseTrack = (c) => (DAILY.includes(c) ? 'daily' : 'business');
+const group = (track) => (track === 'daily' ? DAILY : business);
+const groupFor = (c) => group(courseTrack(c));
+const labelFor = (c) => (courseTrack(c) === 'daily' ? '日常' : '商务');
+const numberFor = (c) => pad(groupFor(c).indexOf(c) + 1);
+const current = () => catalog.get(Study.lesson());
+const cards = courses.flatMap((c) =>
+[...c.words, ...c.phrases].map((row, i) => {
+const word = i < c.words.length;
+return {
+row,
+c,
+type: word ? '词汇' : '句型',
+key: `${c.id}-${word ? 'w' + i : 'p' + (i - c.words.length)}`,
+text: row.join(' ').toLowerCase(),
+};
+}),
+);
+const indexByKey = new Map(cards.map((x) => [x.key, x]));
+const find = (key) => indexByKey.get(key);
+const byLesson = (id) => cards.filter((x) => x.c.id === id);
+const due = () => Study.due().filter((k) => indexByKey.has(k));
+function taskPosition(c, t) {
+const len = [c.words.length + c.phrases.length, c.dialog.length, 1][t];
+return { len, idx: Math.min(len - 1, Study.position(c.id, t)) };
+}
+const $ = (s) => document.querySelector(s);
+const esc = (s) =>
+String(s)
+.replaceAll('&', '&amp;')
+.replaceAll('<', '&lt;')
+.replaceAll('>', '&gt;')
+.replaceAll('\"', '&quot;');
+const pad = (n) => String(n).padStart(2, '0');
+const shapes = {
+home: 'M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z',
+book: 'M12 6C9 3 5 4 2 4v15c3-1 7-1 10 1 3-2 7-2 10-1V4c-3 0-7-1-10 2v14',
+chat: 'M13 15H8l-5 3 1-5a6.5 6.5 0 0 1 5-10h3a6 6 0 0 1 1 12ZM10 18q2 2 6 1l5 2-1-4q3-4 0-7',
+review: 'M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l3 2',
+chart: 'M4 20v-7h3v7zm7 0V4h3v16zm7 0V9h3v11z',
+mark: 'M5 4q0-2 2-2h10q2 0 2 2v18l-7-4.8L5 22z',
+arrow: 'M3 12h17m-6-6 6 6-6 6',
+right: 'M9 6l6 6-6 6',
+back: 'M20 12H4l6-6m-6 6 6 6',
+switch: 'M3 8h17l-4-4m5 12H4l4 4',
+time: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+check: 'm4 12 5 5L20 6',
+headset: 'M3 15v-3a9 9 0 1 1 18 0v3m-18 0q0-2 2-2h3v8H6q-3 0-3-3zm18 0q0-2-2-2h-3v8h2q3 0 3-3z',
+repeat: 'M20 4v5h-5M4 20v-5h5m11-6a8.5 8.5 0 0 0-16-1m0 7a8.5 8.5 0 0 0 16 1',
+voice: 'M11 4 6 9H3v6h3l5 5zm4 5q3 3 0 6m3-10q7 7 0 14',
+stop: 'M6 6h12v12H6z',
+search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
+fire: 'M13 2c2 6-3 6-1 10 2-1 3-3 4-5 4 4 6 8 2 12a8.2 8.2 0 0 1-12-1c-4-6 3-9 7-16Z',
+cup: 'M3 9h14v6a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zm14 1h2a3 3 0 0 1 0 6h-2M6 3v2m4-2v2m4-2v2',
+case: 'M3 6h18v14H3zM9 6V3h6v3M3 11q9 5 18 0m-9 1v3',
+shirt: 'M8 3a4 4 0 0 0 8 0l6 4-3 5-2-1v10H7V11l-2 1-3-5z',
+download: 'M12 3v12m-4-4 4 4 4-4M4 19h16',
+upload: 'M12 16V4m-4 4 4-4 4 4M4 20h16',
+};
+function ico(n, size = 22) {
+return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="i-${n}"><path d="${shapes[n]}"/></svg>`;
+}
+const logo = `<svg viewBox="0 0 48 48" width="43" height="43" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#174e3e"/><g stroke="#fffbef" stroke-width="1.65" stroke-linecap="round" fill="none"><path d="M10 22q8 0 14 6 6-6 14-6v12q-8 0-14 4-6-4-14-4zM24 27v11M14 27q4 0 7 3m-7 1q4 0 7 3m13-7q-4 0-7 3m7 1q-4 0-7 3"/></g><path fill="#ecd7a0" d="M24 22Q18 16 24 8q6 8 0 14m-2 1q-8 0-9-9 8 1 9 9m4 0q8 0 9-9-8 1-9 9"/></svg>`;
+const tabs = [
+['home', '今日'],
+['book', '词句库'],
+['chat', '情景对话'],
+['review', '复习'],
+['chart', '进度'],
+];
+const titles = ['词汇与句型', '情景对话', '听力练习'];
+const steps = ['book', 'chat', 'headset'];
+let quote = 0,
+slow = false,
+playing = '',
+timer,
+filter = '全部',
+topic = 0,
+search = '',
+dialogZh = true,
+transcript = false,
+answer = -1,
+revealed = false;
+let browseTrack = courseTrack(current()),
+listReturn = 'home',
+favoriteReturn = 'book',
+reviewFirst = '';
+let currentDay = Study.today(),
+cacheState = '检查中',
+lastRoute = '',
+parent = '',
+prevScroll = 0;
+const standalone = document.documentElement.hasAttribute('data-bundle');
+const route = () => location.hash.slice(1) || 'home';
+function toast(t) {
+const el = $('#notice');
+el.textContent = t;
+el.classList.add('visible');
+clearTimeout(timer);
+timer = setTimeout(() => el.classList.remove('visible'), 3100);
+}
+function btn(action, content, cls = '', label = '', pressed) {
+return `<button type="button" data-do="${esc(action)}" class="${cls}" ${pressed === undefined ? '' : `aria-pressed="${pressed}"`} ${label ? `aria-label="${esc(label)}" title="${esc(label)}"` : ''}>${content}</button>`;
+}
+function link(to, content, cls = '', label = '') {
+return btn('go:' + to, content, cls, label);
+}
+function star(k) {
+const saved = Study.stars().includes(k);
+return btn(
+'star:' + k,
+ico('mark', 21),
+'icon save' + (saved ? ' saved' : ''),
+(saved ? '取消收藏' : '收藏词句') + '：' + find(k).row[0],
+);
+}
+function speak(t, cls = 'icon audio') {
+return btn('say:' + t, ico('voice'), cls, '朗读英文：' + t);
+}
+function speed() {
+return btn(
+'speed',
+slow ? '0.75×' : '1.0×',
+'speed',
+slow ? '当前慢速，切换到常速' : '当前常速，切换到慢速',
+);
+}
+function sound(t) {
+return `<div class="sound">${speak(t, 'icon audio round')}${speed()}</div>`;
+}
+function bar(tab) {
+const n = due().length,
+streak = Study.stats().streak;
+$('#bar').innerHTML =
+link(
+'home',
+`${logo}<span>${appName}<small>Owen English Kitchen</small></span>`,
+'brand',
+`${appName}首页`,
+) +
+`<nav aria-label="主导航">${tabs.map(([p, t]) => link(p, ico(p) + `<span>${t}</span>` + (p === 'review' && n ? '<i></i>' : ''), p === tab ? 'active' : '', p === 'review' && n ? `复习，${n} 条到期` : '')).join('')}</nav>` +
+`<div class="utilities">${link('chart', ico('fire', 22) + streak + ' 天', 'streak', `连续学习 ${streak} 天`)}${link('favorites', ico('mark', 22), 'icon', '我的收藏')}</div>`;
+$('nav .active')?.setAttribute('aria-current', 'page');
+}
+function heading(title, sub = '', back = 'home') {
+return `<div class="heading">${back ? link(back, ico('back'), 'icon', '返回') : ''}<div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div></div>`;
+}
+const nextTask = (c) => [0, 1, 2].find((i) => !Study.done(c.id).includes(i));
+const outfits = OWEN.flatMap(([, names]) => names);
+function owen(pose = Study.look().pose, outfit = Study.look().outfit) {
+const [sheet] = OWEN[Math.floor(outfit / 2)];
+const id = 'OW-' + pad(outfit * 5 + pose + 1);
+return `<span class="owen" data-sheet="${sheet}" data-owen="${id}" aria-hidden="true" style="background-position:${pose * 25}% ${(outfit % 2) * 100}%"></span>`;
+}
+function wardrobe() {
+const look = Study.look(),
+poses = OWEN[Math.floor(look.outfit / 2)][2],
+panel = $('#wardrobe');
+const choices = (key, items) =>
+items
+.map((s, i) => btn(`${key}:${i}`, s, look[key] === i ? 'chosen' : '', '', look[key] === i))
+.join('');
+panel.innerHTML = `<div class="topline"><h2 id="styleTitle">${appName}</h2>${btn('close', '×', 'icon', '关闭装扮')}</div><div class="model">${owen()}<small aria-live="polite">${outfits[look.outfit]} · ${poses[look.pose]}</small></div><fieldset><legend>装扮</legend><div class="outfits">${choices('outfit', outfits)}</div></fieldset><fieldset><legend>首页姿势</legend><div class="poses">${choices('pose', poses)}</div></fieldset><p>${Study.stats().persistent ? '已自动保存' : '仅本次有效'}，练习时姿势随进度变化。</p>${btn('close', '完成', 'primary')}`;
+if (!panel.open) {
+if (typeof panel.showModal === 'function') panel.showModal();
+else panel.setAttribute('open', '');
+}
+}
+function tracks(track, action = 'track') {
+const items = [
+['business', '商务学习', 'case'],
+['daily', '日常学习', 'cup'],
+];
+return `<div class="tracks" role="group" aria-label="学习板块">${items.map(([k, s, icon]) => btn(`${action}:${k}`, ico(icon, 18) + s, track === k ? 'selected' : '', '', track === k)).join('')}</div>`;
+}
+function coach(pose, message) {
+return `<div class="coach">${owen(pose)}<span>${message}</span></div>`;
+}
+function resetFilter() {
+topic = 0;
+search = '';
+filter = '全部';
+}
+function selectedList() {
+return group(browseTrack);
+}
+function nextCourse(c) {
+const list = groupFor(c),
+n = list.indexOf(c) + 1;
+return [...list.slice(n), ...list.slice(0, n - 1)].find((x) => nextTask(x) !== undefined);
+}
+function wave() {
+return `<div class="wave" aria-hidden="true">${[5, 9, 15, 8, 16, 24, 18, 8, 13, 6, 10, 16, 23, 31, 20, 26, 13, 8, 14, 22, 13, 9, 14, 21, 30, 24, 16, 22, 9, 14, 8, 17, 25, 19, 12, 7, 11, 17, 26, 19, 22, 13, 7, 12, 6, 10, 4].map((h) => `<b style="height:${h}px"></b>`).join('')}</div>`;
+}
+function home() {
+const c = current(),
+done = Study.done(c.id),
+next = nextCourse(c);
+const last = Study.recent(c.id);
+const resume =
+last !== null && !done.includes(last)
+? last
+: [0, 1].find((t) => !done.includes(t) && Study.position(c.id, t) > 0);
+const n = resume ?? nextTask(c);
+const started = done.length || resume !== undefined;
+const action =
+n !== undefined
+? link(`practice/${c.id}/${n}`, (started ? '继续学习' : '开始学习') + ico('arrow', 20), 'cta')
+: next
+? btn('choose:' + next.id, '下一课' + ico('arrow'), 'cta')
+: link('review', '开始复习' + ico('arrow'), 'cta');
+const q = byLesson(c.id)[c.words.length + (quote % c.phrases.length)];
+const notes = [
+`${c.words.length} 个词汇 · ${c.phrases.length} 个句型`,
+`${c.dialog.length} 句对话 · 角色跟读`,
+'听音选义 · 1 道题',
+];
+return `<div class="shelf">${tracks(courseTrack(c))}${link('courses', ico('switch', 17) + '切换课程', 'switch')}</div>
+<section class="hero cover-${courseTrack(c)}">
+<div class="eyebrow">今日课程<span></span>LESSON ${numberFor(c)}</div>
+<div class="coverTitle"><h1>${c.title}</h1><div lang="en">${c.english}</div></div>
+<div class="begin">${action}<span>${ico('time', 16)} 约 6 分钟</span></div>
+${btn('wardrobe', owen() + `<span class="dress">${ico('shirt', 16)}装扮</span>`, 'buddy', `更换${appName}的装扮与姿势`)}
+</section>
+<div class="columns"><section><div class="sectionTitle"><h2>今日任务</h2><span class="count">${done.length} / 3 已完成</span></div>
+<div class="panel tasks">${titles.map((s, i) => link(`practice/${c.id}/${i}`, `<span class="tile t${i}">${ico(steps[i], 25)}</span><span class="desc"><strong>${s}</strong><small>${notes[i]}</small></span><span class="minutes">${done.includes(i) ? '<em>已完成</em>' : Study.position(c.id, i) ? '继续' : `${3 - i} 分钟`}</span>${ico(done.includes(i) ? 'check' : 'right', 19)}`, 'task')).join('')}</div></section>
+<section><div class="sectionTitle"><h2>每日一句</h2>${btn('rotate', ico('repeat', 16) + '换一句', 'textBtn')}</div>
+<article class="panel daily"><div class="quoteTop"><span aria-hidden="true">“</span>${star(q.key)}</div>
+<h3 lang="en">${q.row[0]}</h3><p>${q.row[1]}</p>
+<div class="player">${speak(q.row[0], 'icon round audio')}${wave()}${speed()}</div></article></section></div>`;
+}
+function list(mode) {
+const cols = selectedList();
+const picker = mode === 'courses';
+const sub = picker ? `${cols.length} 个主题 · 选一课作为今日课程` : '先听对方怎么说，再练习回应。';
+return (
+heading(picker ? '切换课程' : '情景对话', sub, picker ? listReturn : '') +
+tracks(browseTrack, 'browse') +
+`<div class="panel rows">${cols
+.map((c) => {
+const info = picker ? c.english : c.scene;
+const done = Study.done(c.id);
+const suffix = picker
+? Study.lesson() === c.id
+? '当前课程'
+: `${done.length}/3`
+: done.includes(1)
+? '已完成'
+: c.roles[0];
+return btn(
+picker ? 'choose:' + c.id : 'go:practice/' + c.id + '/1',
+`<span class="number">${numberFor(c)}</span><span class="desc"><strong>${c.title}</strong><small>${info}</small></span><span class="status">${suffix}</span>${ico('right', 17)}`,
+'row',
+);
+})
+.join('')}</div>`
+);
+}
+function cardBody(card, show = true) {
+const [en, zh, example, translation] = card.row;
+return `<div class="topline"><span>${labelFor(card.c)} · ${card.c.title} · ${card.type}</span>${star(card.key)}</div><h2 lang="en">${en}</h2>${sound(en)}${show ? `<p class="meaning">${zh}</p><div class="example"><strong>${translation ? '场景例句' : '使用提示'}</strong>${translation ? speak(example) : ''}<p ${translation ? 'lang="en"' : ''}>${example}</p>${translation ? `<small>${translation}</small>` : ''}</div>` : ''}`;
+}
+function library(favs) {
+const cols = favs ? courses : selectedList();
+const count = (key) => cols.reduce((sum, c) => sum + c[key].length, 0);
+return (
+heading(
+favs ? '我的收藏' : '词句库',
+favs
+? '在词句旁点书签，就能在这里找到它。'
+: `${count('words')} 个词汇 · ${count('phrases')} 个实用句型`,
+favs ? favoriteReturn : '',
+) +
+(favs ? '' : tracks(browseTrack, 'browse')) +
+`<div class="filters"><label>${ico('search', 19)}<input id="search" type="search" placeholder="搜索中英文词句" aria-label="搜索中英文词句" value="${esc(search)}"></label><select aria-label="按主题筛选" id="topic"><option value="0">全部主题</option>${cols.map((c) => `<option value="${c.id}" ${topic === c.id ? 'selected' : ''}>${c.title}</option>`).join('')}</select></div>
+<div class="types">${['全部', '词汇', '句型'].map((t) => btn('filter:' + t, t, filter === t ? 'selected' : '')).join('')}${link(favs ? 'book' : 'favorites', ico(favs ? 'book' : 'mark', 17) + (favs ? '词句库' : '收藏'), 'textBtn')}</div><div id="results">${results(favs)}</div>`
+);
+}
+function results(favs) {
+const saved = Study.stars();
+const needle = search.trim().toLowerCase();
+const found = cards.filter(
+(x) =>
+(favs ? saved.includes(x.key) : courseTrack(x.c) === browseTrack) &&
+(!topic || x.c.id === topic) &&
+(filter === '全部' || x.type === filter) &&
+x.text.includes(needle),
+);
+if (!found.length)
+return `<div class="panel empty">${favs && !saved.length ? '还没有收藏的词句。' + link('book', '浏览词句库', 'primary') : '没有匹配的词句。' + btn('clear', '清除筛选', 'secondary')}</div>`;
+return `<section class="panel rows">${found.map((x) => `<div class="row word">${link('detail/' + x.key, `<span lang="en">${x.row[0]}</span><small>${x.row[1]}</small>`, 'desc')}${speak(x.row[0])}${star(x.key)}</div>`).join('')}</section>`;
+}
+function detail(card) {
+const scheduled = Study.scheduled(card.key);
+const action =
+scheduled && scheduled > Study.today()
+? `<p class="agenda">下次复习：${scheduled}</p>${link('review', '查看今日复习', 'primary')}`
+: btn('add:' + card.key, scheduled ? '前往复习' : '学习这条词句', 'primary');
+return (
+heading('词句详情', '', parent === 'favorites' ? 'favorites' : 'book') +
+`<article class="panel study">${cardBody(card)}${action}</article>`
+);
+}
+function practice(c, t) {
+const { len, idx } = taskPosition(c, t);
+const top = heading(
+titles[t],
+`${labelFor(c)}第 ${numberFor(c)} 课 · ${c.title}${courseTrack(c) === 'business' ? '（模拟）' : ''}`,
+parent === 'chat' ? 'chat' : 'home',
+);
+const foot = `<div class="actions">${idx ? btn('step:-1', '上一' + (t ? '句' : '条'), 'secondary') : ''}${btn('step:1', (idx === len - 1 ? '完成练习' : '下一' + (t ? '句' : '条')) + ico('arrow', 18), 'primary')}</div>`;
+const track = `<div class="track" role="progressbar" aria-valuemin="1" aria-valuemax="${len}" aria-valuenow="${idx + 1}" aria-label="第 ${idx + 1} 项，共 ${len} 项"><div><span style="width:${((idx + 1) * 100) / len}%"></span></div>${idx + 1} / ${len}</div>`;
+if (t === 0)
+return top + track + `<article class="panel study">${cardBody(byLesson(c.id)[idx])}${foot}</article>`;
+if (t === 1) {
+const [role, en, zh] = c.dialog[idx];
+return (
+top +
+track +
+`<article class="panel study"><div class="topline">${c.scene}${btn('translate', dialogZh ? '隐藏译文' : '显示译文', 'textBtn')}</div>
+${idx ? `<div class="previous">${c.roles[1 - role]} · <span lang="en">${c.dialog[idx - 1][1]}</span>${speak(c.dialog[idx - 1][1])}</div>` : ''}
+<strong class="speaker">${owen(role ? 3 : 2)}${role ? c.roles[1] + ' · 轮到你跟读' : c.roles[0] + ' · 听对方说'}</strong><h2 lang="en">${en}</h2>${dialogZh ? `<p>${zh}</p>` : ''}${sound(en)}${foot}</article>`
+);
+}
+const q = c.quiz,
+correct = answer === q.answer;
+return (
+top +
+`<article class="panel study"><div class="topline">听录音，选择正确的回应或含义${btn('transcript', transcript ? '收起原文' : '查看原文', 'textBtn')}</div><div class="player">${speak(q.audio, 'icon round audio')}${wave()}${speed()}</div>
+${transcript ? `<div class="example"><p lang="en">${q.audio}</p><small>${q.zh}</small></div>` : ''}<h3>${q.q}</h3>
+${q.options.map((a, i) => btn('answer:' + i, `<strong>${'ABC'[i]}</strong>${a}`, `option ${answer === i ? (correct ? 'correct' : 'wrong') : ''}`)).join('')}
+<div role="status" tabindex="-1">${correct ? coach(4, '回答正确！' + q.why) : answer !== -1 ? coach(2, '还不对，再听一次或查看原文。') : ''}</div>${correct ? btn('step:1', '完成练习' + ico('check', 18), 'primary') : ''}</article>`
+);
+}
+function finish(c, t) {
+const n = nextTask(c),
+next = nextCourse(c);
+return `<section class="panel empty"><div class="badge">${owen(n === undefined ? 4 : 1)}</div><h1>${n === undefined ? '本课已完成' : titles[t] + '已完成'}</h1><p>${c.title} · ${Study.done(c.id).length}/3 项任务</p>${Study.stats().streak >= 2 ? `<p>已连续学习 ${Study.stats().streak} 天！</p>` : ''}
+${n !== undefined ? link(`practice/${c.id}/${n}`, '继续 · ' + titles[n], 'primary') : link('review', '复习词句', 'primary')}${n === undefined && next ? btn('choose:' + next.id, '下一课 · ' + next.title, 'secondary') : ''}${link('home', '返回今日', 'textBtn')}</section>`;
+}
+function review() {
+const queue = due().map(find);
+const first = queue.find((x) => x.key === reviewFirst) || queue[0];
+return (
+heading('复习', `今天还有 ${queue.length} 条待复习`, '') +
+(queue.length
+? `<article class="panel study">${owen(revealed ? 3 : 2)}${cardBody(first, revealed)}${revealed ? `<div class="actions">${btn('rate:0', '再练', 'secondary')}${btn('rate:1', '记住了', 'primary')}</div>` : btn('show', '查看释义', 'primary')}</article>`
+: `<section class="panel empty">${ico('review', 36)}<h2>${Study.stats().learned ? '今天的复习已完成' : '还没有待复习的词句'}</h2><p>学过的词句会在这里出现。记住后，依次间隔 1、3、7、14、30 天再练。</p>${link('home', '去学今日课程', 'primary')}</section>`)
+);
+}
+function voiceState() {
+return Voice.offline()
+? '已检测到本地英语语音'
+: Voice.available()
+? '由系统提供，可能需联网'
+: '未检测到可用语音';
+}
+window.speechSynthesis?.addEventListener?.('voiceschanged', () => {
+if ($('#voiceState')) $('#voiceState').textContent = voiceState();
+});
+const safariOnly =
+/AppleWebKit\//.test(navigator.userAgent) &&
+!/Chrome|Chromium|Edg|OPR|Android/i.test(navigator.userAgent);
+function backupMessage(text, kind = '') {
+const el = $('#backupStatus');
+if (!el) {
+toast(text);
+return;
+}
+el.textContent = text;
+el.className = 'backupStatus' + (kind ? ' ' + kind : '');
+}
+function hasLearningData() {
+const s = Study.stats(),
+look = Study.look(),
+stars = typeof Study.stars === 'function' ? Study.stars() : [];
+if (s.learned > 0 || s.reviews > 0 || s.days.length > 0 || stars.length > 0 || look.outfit !== 0 || look.pose !== 1)
+return true;
+try {
+const state = Study.exportBackup().state;
+return (
+Object.keys(state.done || {}).length > 0 ||
+Object.keys(state.positions || {}).length > 0 ||
+state.group !== 'business' ||
+state.lesson !== 1 ||
+state.lessons.business !== 1 ||
+state.lessons.daily !== 13 ||
+['business', 'daily'].some((g) => state.manualOn && state.manualOn[g])
+);
+} catch (error) {
+return false;
+}
+}
+function exportBackupFile() {
+if (typeof Study.exportBackup !== 'function') {
+backupMessage('当前版本暂不支持备份学习记录，请刷新页面后再试。', 'error');
+return;
+}
+const filename = `${appName}-学习记录-${Study.today()}.json`;
+let url = '';
+try {
+const text = JSON.stringify(Study.exportBackup(), null, 2);
+if (
+typeof Blob !== 'function' ||
+typeof URL === 'undefined' ||
+typeof URL.createObjectURL !== 'function' ||
+!('download' in document.createElement('a'))
+) {
+backupMessage(
+'当前浏览器不支持直接下载备份文件。学习记录没有被改动，请换用新版 Chrome、Edge 或 Safari 再试。',
+'error',
+);
+return;
+}
+url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
+const link = document.createElement('a');
+link.href = url;
+link.download = filename;
+link.rel = 'noopener';
+link.style.display = 'none';
+document.body.appendChild(link);
+link.click();
+link.remove();
+} catch (error) {
+if (url) URL.revokeObjectURL(url);
+backupMessage('备份文件未能下载。学习记录没有被改动，请检查下载权限后再试。', 'error');
+return;
+}
+setTimeout(() => URL.revokeObjectURL(url), 1200);
+backupMessage(
+safariOnly
+? `已生成备份文件「${filename}」。如果浏览器没有开始下载，请检查下载权限，或换用 Chrome / Edge 再试；学习记录不会被改动。`
+: `已生成备份文件「${filename}」，请在浏览器下载中查收。`,
+safariOnly ? '' : 'ok',
+);
+}
+function readBackupFile(file) {
+if (typeof file.text === 'function') return file.text();
+return new Promise((resolve, reject) => {
+const reader = new FileReader();
+reader.onload = () => resolve(String(reader.result));
+reader.onerror = () => reject(reader.error || new Error('read'));
+reader.readAsText(file);
+});
+}
+async function importBackupFile(input) {
+const file = input.files && input.files[0];
+if (!file) return;
+try {
+if (file.size > 1024 * 1024) {
+backupMessage('备份文件不能超过 1MB，请选择本应用导出的 JSON 文件。当前学习记录没有变化。', 'error');
+return;
+}
+let text;
+try {
+text = await readBackupFile(file);
+} catch (error) {
+backupMessage('读取备份文件失败，请重试。当前学习记录没有变化。', 'error');
+return;
+}
+let data;
+try {
+data = JSON.parse(text);
+} catch (error) {
+backupMessage('这份备份文件不是有效的 JSON，无法恢复。当前学习记录没有变化，请重新导出备份后再试。', 'error');
+return;
+}
+if (
+!data ||
+typeof data !== 'object' ||
+Array.isArray(data) ||
+data.format !== 'owen-study-backup' ||
+data.version !== 1 ||
+!data.state ||
+typeof data.state !== 'object' ||
+Array.isArray(data.state)
+) {
+backupMessage('这份文件不是本应用的学习记录备份，无法恢复。当前学习记录没有变化。', 'error');
+return;
+}
+if (typeof Study.importBackup !== 'function') {
+backupMessage('当前版本暂不支持恢复学习记录，请刷新页面后再试。当前学习记录没有变化。', 'error');
+return;
+}
+if (
+hasLearningData() &&
+!window.confirm(
+'确定用这份备份覆盖当前的学习记录吗？\n已学词句、收藏、复习安排和装扮都会被替换，且无法撤销。',
+)
+) {
+backupMessage('已取消恢复，当前学习记录保持不变。');
+return;
+}
+let result;
+try {
+result = Study.importBackup(text);
+} catch (error) {
+result = { ok: false, error: '备份数据无法读取' };
+}
+if (!result || !result.ok) {
+backupMessage(
+'无法恢复这份备份：' + ((result && result.error) || '文件内容无法读取') + '。当前学习记录没有变化。',
+'error',
+);
+return;
+}
+render(true);
+backupMessage(
+result.persistent
+? '已恢复备份中的学习记录，并保存到当前浏览器。'
+: '已恢复备份中的学习记录，但当前浏览器无法持久保存，关闭页面后会丢失。',
+result.persistent ? 'ok' : '',
+);
+const target = $('[data-do="import-backup"]');
+if (target) target.focus({ preventScroll: true });
+} catch (error) {
+backupMessage('恢复遇到问题，请刷新页面确认当前学习记录后再试。', 'error');
+} finally {
+input.value = '';
+}
+}
+function chart() {
+const stats = Study.stats(),
+count = courses.filter((c) => Study.done(c.id).length === 3).length;
+const days = Array.from({ length: 7 }, (_, i) => {
+const d = new Date();
+d.setDate(d.getDate() + i - 6);
+const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const ok = stats.days.includes(key);
+return `<div><small>${i === 6 ? '今天' : `${d.getMonth() + 1}/${d.getDate()}`}</small><span role="img" class="${ok ? 'checked' : ''}" aria-label="${ok ? '已学习' : '未学习'}">${ok ? ico('check', 17) : '·'}</span></div>`;
+}).join('');
+return (
+heading('学习进度', '', '') +
+`<section class="panel study"><div class="streakHead"><div><h2>连续学习 ${stats.streak} 天</h2><small>${stats.streak >= 2 ? '连续学习中，保持节奏！' : '完成一次练习，记录今天的学习。'}</small></div>${btn('wardrobe', owen(stats.streak >= 2 ? 4 : 1), 'chartBuddy', `更换${appName}的装扮`)}</div><div class="week">${days}</div><div class="numbers"><div><strong>${count} / ${courses.length}</strong>完成课程</div><div><strong>${stats.learned}</strong>已学词句</div><div><strong>${stats.reviews}</strong>累计复习次数</div></div><p class="summary">${[business, DAILY].map((cols) => `${labelFor(cols[0])} ${cols.filter((c) => Study.done(c.id).length === 3).length}/${cols.length} 课`).join(' · ')}</p>${link('review', `待复习 ${due().length} 条` + ico('arrow', 18), 'primary')}${link('courses', '查看全部课程', 'secondary')}</section>
+<section class="panel study info"><h2>设备与离线学习</h2><p>课程资源：<span id="cache">${cacheState}</span></p><p>英语朗读：<span id="voiceState">${voiceState()}</span></p><small>离线时可查看原文跟读。iPhone 可在系统设置中搜索“朗读内容”，下载英语声音。</small><p>学习记录：${stats.persistent ? '已保存在当前浏览器' : '暂时无法保存，关闭后会丢失'}</p><p class="backupNote">仅保存在当前浏览器；可备份为文件恢复学习进度，不跨设备自动同步。</p><div class="backupActions" role="group" aria-label="学习记录备份与恢复">${btn('export-backup', ico('download', 19) + '备份学习记录', 'secondary')}${btn('import-backup', ico('upload', 19) + '恢复学习记录', 'secondary')}<input id="backupFile" class="sr" type="file" accept=".json,application/json" aria-label="选择学习记录备份文件（JSON）" tabindex="-1"></div><p id="backupStatus" class="backupStatus" role="status" aria-live="polite"></p><small>清除网站数据、更换浏览器或打开不同版本不会同步记录。课程中的价格、规格、储存和交期均为教学示例，实际业务请核对标签、操作规范与合同。</small></section>`
+);
+}
+function render(keep = false) {
+Voice.stop();
+const path = route(),
+[page, id, index] = path.split('/'),
+c = catalog.get(+id),
+t = Number(index);
+const restore = keep && document.activeElement?.dataset.do;
+if (path !== lastRoute) {
+if ($('#wardrobe').open) $('#wardrobe').close?.();
+if (page === 'courses') listReturn = lastRoute === 'chart' ? 'chart' : 'home';
+if (page === 'favorites' && !lastRoute.startsWith('detail/'))
+favoriteReturn = tabs.some(([p]) => p === lastRoute) ? lastRoute : 'book';
+if (
+['courses', 'book', 'chat'].includes(page) &&
+!lastRoute.startsWith('detail/') &&
+!lastRoute.startsWith('practice/')
+)
+browseTrack = courseTrack(current());
+if (page !== 'review') reviewFirst = '';
+if (page === 'detail' || page === 'practice') {
+parent = lastRoute;
+prevScroll = scrollY;
+}
+if (page === 'practice') {
+transcript = false;
+answer = -1;
+}
+if (page === 'review') revealed = false;
+if (page === 'favorites' || page === 'book') {
+if (!lastRoute.startsWith('detail/')) {
+resetFilter();
+}
+}
+}
+let tab = page,
+body;
+if (page === 'book' || page === 'favorites') {
+tab = 'book';
+body = library(page === 'favorites');
+} else if (page === 'detail' && find(id)) {
+tab = 'book';
+body = detail(find(id));
+} else if (page === 'chat' || page === 'courses') {
+tab = page === 'chat' ? 'chat' : 'home';
+body = list(page);
+} else if (page === 'review') body = review();
+else if (page === 'chart') body = chart();
+else if (
+['finish', 'practice'].includes(page) &&
+c &&
+[0, 1, 2].includes(t) &&
+(page !== 'finish' || Study.done(c.id).includes(t))
+) {
+tab = parent === 'chat' ? 'chat' : 'home';
+if (page === 'practice' && path !== lastRoute && Study.recent(c.id) !== t)
+Study.save(c.id, t, taskPosition(c, t).idx);
+body = page === 'finish' ? finish(c, t) : practice(c, t);
+} else {
+tab = 'home';
+body = home();
+}
+bar(tab);
+const main = $('#main');
+main.className = 'wrap ' + (page === 'home' ? 'dashboard' : 'inner');
+main.innerHTML =
+(!Study.stats().persistent
+? '<p class="warning">本机存储不可用，学习记录仅在本次打开时有效。</p>'
+: '') + body;
+const returning = path === parent && /^(detail|practice)\//.test(lastRoute);
+lastRoute = path;
+currentDay = Study.today();
+const title = main.querySelector('h1')?.textContent || '今日课程';
+main.setAttribute('aria-label', title);
+syncControls();
+if (keep && restore) {
+const target = Array.from(main.querySelectorAll('button')).find(
+(el) => el.dataset.do === restore && !el.disabled,
+);
+(target || main.querySelector('.actions button,.word button,.empty button') || main).focus({
+preventScroll: true,
+});
+}
+if (!keep) {
+$('#notice').classList.remove('visible');
+main.focus({ preventScroll: true });
+window.scrollTo(0, returning ? prevScroll : 0);
+}
+}
+function syncControls() {
+const results = $('#results');
+const status = $('#resultsStatus');
+if (results && status) status.textContent = `共 ${results.querySelectorAll('.word').length} 条词句`;
+else if (status) status.textContent = '';
+for (const el of document.querySelectorAll(
+'.types button:not(.textBtn),.save,.speed,[data-do=translate],[data-do=transcript]',
+)) {
+const state =
+el.classList.contains('saved') ||
+el.classList.contains('selected') ||
+(el.classList.contains('speed') && slow) ||
+(el.dataset.do === 'translate' && dialogZh) ||
+(el.dataset.do === 'transcript' && transcript);
+el.setAttribute('aria-pressed', state);
+}
+const locked = !!$('.option.correct');
+for (const el of document.querySelectorAll('.option')) {
+el.setAttribute('aria-pressed', el.classList.contains('correct') || el.classList.contains('wrong'));
+el.disabled = locked;
+}
+}
+function go(path) {
+if (route() === path) render();
+else location.hash = path;
+}
+function step(delta) {
+const [, id, t] = route().split('/').map(Number),
+c = catalog.get(id);
+if (!c || ![0, 1, 2].includes(t) || (t === 2 && answer !== c.quiz.answer)) return;
+const { len, idx } = taskPosition(c, t);
+if (t === 0 && delta > 0) Study.learn(byLesson(id)[idx].key);
+if (idx + delta < len) {
+Study.save(id, t, Math.max(0, idx + delta));
+render();
+return;
+}
+Study.finish(id, t);
+Study.save(id, t, 0);
+go(`finish/${id}/${t}`);
+}
+document.addEventListener('click', (e) => {
+const button = e.target.closest('button[data-do]');
+if (!button) return;
+const [cmd, ...args] = button.dataset.do.split(':'),
+value = args.join(':');
+switch (cmd) {
+case 'go':
+go(value);
+break;
+case 'wardrobe':
+wardrobe();
+break;
+case 'export-backup':
+exportBackupFile();
+break;
+case 'import-backup':
+$('#backupFile')?.click();
+break;
+case 'close':
+if ($('#wardrobe').close) $('#wardrobe').close();
+else $('#wardrobe').removeAttribute('open');
+break;
+case 'pose':
+case 'outfit': {
+Study.look({ [cmd]: Number(value) });
+wardrobe();
+$('#wardrobe [data-do="' + cmd + ':' + value + '"]').focus({ preventScroll: true });
+const target = $('.buddy .owen, .chartBuddy .owen');
+if (target)
+target.outerHTML = owen($('.chartBuddy') ? (Study.stats().streak >= 2 ? 4 : 1) : Study.look().pose);
+break;
+}
+case 'browse':
+if (browseTrack !== value) {
+browseTrack = value;
+resetFilter();
+render(true);
+}
+break;
+case 'track':
+if (courseTrack(current()) === value) break;
+Study.choose(Study.lesson(value));
+quote = 0;
+render(true);
+break;
+case 'choose':
+Study.choose(+value);
+quote = 0;
+go('home');
+break;
+case 'rotate':
+quote = (quote + 1) % 3;
+render(true);
+break;
+case 'say':
+if (playing === value) Voice.stop();
+else Voice.speak(value, slow);
+break;
+case 'speed':
+slow = !slow;
+button.textContent = slow ? '0.75×' : '1.0×';
+button.title = slow ? '当前慢速，切换到常速' : '当前常速，切换到慢速';
+button.setAttribute('aria-label', button.title);
+syncControls();
+if (playing) Voice.speak(playing, slow);
+else toast(slow ? '已切换为慢速' : '已切换为常速');
+break;
+case 'star': {
+const yes = Study.star(value);
+if (route() === 'favorites') render(true);
+else {
+button.classList.toggle('saved', yes);
+button.title = yes ? '取消收藏' : '收藏词句';
+button.setAttribute('aria-label', button.title + '：' + find(value).row[0]);
+syncControls();
+}
+toast(yes ? '已加入我的收藏' : '已取消收藏');
+break;
+}
+case 'filter':
+filter = value;
+render(true);
+break;
+case 'clear':
+resetFilter();
+render();
+break;
+case 'add':
+Study.learn(value);
+if (Study.due().includes(value)) {
+reviewFirst = value;
+go('review');
+} else {
+toast('已学过，复习时间不变');
+bar('book');
+}
+break;
+case 'step':
+step(+value);
+break;
+case 'translate':
+dialogZh = !dialogZh;
+render(true);
+break;
+case 'transcript':
+transcript = !transcript;
+render(true);
+break;
+case 'answer': {
+const q = catalog.get(Number(route().split('/')[1])).quiz;
+if (answer === q.answer) break;
+answer = +value;
+render(true);
+const feedback = $('.study [role=status]');
+feedback.focus({ preventScroll: true });
+feedback.scrollIntoView({ block: 'nearest' });
+break;
+}
+case 'show':
+revealed = true;
+render(true);
+$('.meaning')?.scrollIntoView({ block: 'nearest' });
+break;
+case 'rate': {
+const k = due().includes(reviewFirst) ? reviewFirst : due()[0];
+reviewFirst = '';
+if (!k) return;
+const date = Study.rate(k, !!+value);
+revealed = false;
+render();
+toast(+value ? '下次复习：' + date : '已放到本轮末尾，再练一次');
+break;
+}
+}
+});
+function updateResults() {
+Voice.stop();
+$('#results').innerHTML = results(route() === 'favorites');
+syncControls();
+}
+document.addEventListener('input', (e) => {
+if (e.target.id === 'search') {
+search = e.target.value;
+updateResults();
+}
+});
+document.addEventListener('change', (e) => {
+if (e.target.id === 'topic') {
+topic = Number(e.target.value);
+updateResults();
+} else if (e.target.id === 'backupFile') {
+importBackupFile(e.target);
+}
+});
+window.addEventListener('voicechange', ({ detail }) => {
+if (!playing && !detail.text && !detail.error) return;
+playing = detail.text;
+document.querySelectorAll('.audio').forEach((b) => {
+const on = !!playing && b.dataset.do === 'say:' + playing;
+if (b.classList.contains('playing') === on) return;
+b.classList.toggle('playing', on);
+b.innerHTML = ico(on ? 'stop' : 'voice');
+b.title = on ? '停止播放' : '朗读英文';
+b.setAttribute('aria-label', b.title + '：' + b.dataset.do.slice(4));
+});
+if (detail.error) toast(detail.error);
+});
+window.addEventListener('storage', () => {
+if (!document.hidden && Study.sync() && !$('#wardrobe').open) render(true);
+});
+window.addEventListener('hashchange', () => render());
+document.addEventListener('visibilitychange', () => {
+if (document.hidden) Voice.stop();
+else if (Study.sync() || Study.today() !== currentDay) render(true);
+});
+function cacheMessage(t) {
+cacheState = t;
+if ($('#cache')) $('#cache').textContent = t;
+}
+if (standalone) cacheMessage('已内嵌，可离线打开此文件');
+else if (location.protocol === 'file:' || !window.isSecureContext || !('serviceWorker' in navigator))
+cacheMessage('当前环境不支持网页缓存，请用 HTTPS 打开');
+else
+navigator.serviceWorker
+.register('./sw.js')
+.then(async (reg) => {
+const worker = reg.installing;
+worker?.addEventListener('statechange', () => {
+if (worker.state === 'redundant' && !reg.active) cacheMessage('缓存失败，请联网重试');
+});
+await navigator.serviceWorker.ready;
+cacheMessage('已缓存，可离线学习');
+})
+.catch(() => cacheMessage('未能缓存，请联网重新打开'));
+render();
+})();
