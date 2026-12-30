@@ -1,7 +1,8 @@
 (() => {
   'use strict';
   const appName = document.title;
-  const VERSION = 'v1.5.1';
+  const BACKUP_META_KEY = 'Owen英语私厨.backup.v1';
+  const VERSION = 'v1.6.0';
   const REPORTING = window.REPORTING || [];
   const business = [...FOOD, ...SALES, ...REPORTING];
   const courses = [...business, ...DAILY];
@@ -713,6 +714,32 @@
   const safariOnly =
     /AppleWebKit\//.test(navigator.userAgent) &&
     !/Chrome|Chromium|Edg|OPR|Android/i.test(navigator.userAgent);
+function backupMeta() {
+  try {
+    const data = JSON.parse(localStorage.getItem(BACKUP_META_KEY) || 'null');
+    if (data && typeof data.at === 'string' && Number.isFinite(Date.parse(data.at))) return data;
+  } catch (error) {}
+  return null;
+}
+function lastBackupLabel() {
+  const meta = backupMeta();
+  if (!meta) return '尚未备份';
+  const date = new Date(meta.at);
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+}
+function backupReminder() {
+  const meta = backupMeta();
+  const ageDays = meta ? (Date.now() - Date.parse(meta.at)) / 86400000 : Infinity;
+  if (!hasLearningData() || ageDays < 7) return '';
+  return '<section class="panel backupReminder" id="backupReminder" aria-labelledby="backupReminderTitle"><div><strong id="backupReminderTitle">给学习记录留一份备份</strong><p>学习记录只保存在这台设备的浏览器里。上次备份：' + lastBackupLabel() + '。建议每周导出一次，保存到网盘、电脑或 iCloud 等应用之外的位置。</p></div>' + btn('export-backup', ico('download', 18) + '立即备份', 'primary') + '</section>';
+}
+function markBackupDone() {
+  try { localStorage.setItem(BACKUP_META_KEY, JSON.stringify({ at: new Date().toISOString() })); } catch (error) {}
+  const stamp = $('#backupLast');
+  if (stamp) stamp.textContent = '上次备份：' + lastBackupLabel();
+  const reminder = $('#backupReminder');
+  if (reminder) reminder.remove();
+}
   function backupMessage(text, kind = '') {
     const el = $('#backupStatus');
     if (!el) {
@@ -774,6 +801,7 @@
       document.body.appendChild(link);
       link.click();
       link.remove();
+      markBackupDone();
     } catch (error) {
       if (url) URL.revokeObjectURL(url);
       backupMessage('备份文件未能下载。学习记录没有被改动，请检查下载权限后再试。', 'error');
@@ -885,8 +913,9 @@
     }).join('');
     return (
       heading('学习进度', '', '') +
+      backupReminder() +
       `<section class="panel study"><div class="streakHead"><div><h2>连续学习 ${stats.streak} 天</h2><small>${stats.streak >= 2 ? '连续学习中，保持节奏！' : '完成一次练习，记录今天的学习。'}</small></div>${btn('wardrobe', owen(stats.streak >= 2 ? 4 : 1), 'chartBuddy', `更换${appName}的装扮`)}</div><div class="week">${days}</div><div class="numbers"><div><strong>${count} / ${courses.length}</strong>完成课程</div><div><strong>${stats.learned}</strong>已学词句</div><div><strong>${stats.reviews}</strong>累计复习次数</div></div><p class="summary">${[business, DAILY].map((cols) => `${labelFor(cols[0])} ${cols.filter((c) => Study.done(c.id).length === 3).length}/${cols.length} 课`).join(' · ')}</p>${link('review', `待复习 ${due().length} 条` + ico('arrow', 18), 'primary')}${link('courses', '查看全部课程', 'secondary')}</section>
- <section class="panel study info"><h2>设备与离线学习</h2><p>课程资源：<span id="cache">${cacheState}</span></p><p>英语朗读：<span id="voiceState">${voiceState()}</span></p><small>离线时可查看原文跟读。iPhone 可在系统设置中搜索“朗读内容”，下载英语声音。</small><p>学习记录：${stats.persistent ? '已保存在当前浏览器' : '暂时无法保存，关闭后会丢失'}</p><small>应用版本：${VERSION}</small><p class="backupNote">仅保存在当前浏览器；可备份为文件恢复学习进度，不跨设备自动同步。</p><div class="backupActions" role="group" aria-label="学习记录备份与恢复">${btn('export-backup', ico('download', 19) + '备份学习记录', 'secondary')}${btn('import-backup', ico('upload', 19) + '恢复学习记录', 'secondary')}<input id="backupFile" class="sr" type="file" accept=".json,application/json" aria-label="选择学习记录备份文件（JSON）" tabindex="-1"></div><p id="backupStatus" class="backupStatus" role="status" aria-live="polite"></p><small>清除网站数据、更换浏览器或打开不同版本不会同步记录。课程中的价格、规格、储存和交期均为教学示例，实际业务请核对标签、操作规范与合同。</small></section>`
+ <section class="panel study info"><h2>设备与离线学习</h2><p>课程资源：<span id="cache">${cacheState}</span></p><p>英语朗读：<span id="voiceState">${voiceState()}</span></p><small>离线时可查看原文跟读。iPhone 可在系统设置中搜索“朗读内容”，下载英语声音。</small><p>学习记录：${stats.persistent ? '已保存在当前浏览器' : '暂时无法保存，关闭后会丢失'}</p><small>应用版本：${VERSION}</small><p class="backupNote">仅保存在当前浏览器；可备份为文件恢复学习进度，不跨设备自动同步。</p><p class="backupLast" id="backupLast">上次备份：${lastBackupLabel()}</p><div class="backupActions" role="group" aria-label="学习记录备份与恢复">${btn('export-backup', ico('download', 19) + '备份学习记录', 'secondary')}${btn('import-backup', ico('upload', 19) + '恢复学习记录', 'secondary')}<input id="backupFile" class="sr" type="file" accept=".json,application/json" aria-label="选择学习记录备份文件（JSON）" tabindex="-1"></div><p id="backupStatus" class="backupStatus" role="status" aria-live="polite"></p><small>清除网站数据、更换浏览器或打开不同版本不会同步记录。课程中的价格、规格、储存和交期均为教学示例，实际业务请核对标签、操作规范与合同。</small></section>`
     );
   }
   function captureFocus() {
