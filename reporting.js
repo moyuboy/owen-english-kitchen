@@ -1,141 +1,141 @@
-// 工作汇报课程（id 19–24），挂载 window.REPORTING。
+// window.REPORTING：客户动向课程（id 19–24）。
 window.REPORTING=[
-{id:19,title:'汇报开场',english:'Opening a Status Update',scene:'周度进展汇报：先结论后阻碍',roles:['汇报对象','我'],
+{id:19,title:'汇报开场',english:'Client Update Overview',scene:'周度客户动向：总览、变化、卡点与求助',roles:['汇报对象','我'],
 words:[
-['status update','进展汇报','Here\'s a quick update on the rollout.','快速汇报上线进展。'],
-['bottom line','结论','The bottom line is we\'re on track.','结论：进展符合计划。'],
-['on track','按计划进行','Testing is on track.','测试按计划进行。'],
-['blocker','阻碍','The blocker is the late stock data.','主要阻碍：库存数据延迟。'],
-['heads-up','提前告知','I wanted to give you a heads-up about a risk.','提前告知一个风险。']
+['client update','客户动向汇报','Here\'s a quick client update.','本周客户动向快报。'],
+['bottom line','结论','The bottom line is the pipeline is growing.','结论：客户管道在增长。'],
+['pipeline','客户管道','We have twenty-four clients in the pipeline.','管道里二十四位客户。'],
+['active client','活跃客户','Fourteen clients are active.','十四位活跃客户。'],
+['new lead','新线索','Two new leads came in.','新增两条线索。']
 ],
 phrases:[
-['Just to give you a quick update: we\'re on track for Friday.','快速汇报：我们按计划周五完成。','先给结论和时间点。'],
-['The first part is fine. I need help with the late data.','第一部分顺利，需要帮忙的是数据延迟。','先进展后阻碍。'],
-['Is there anything you\'d like me to prioritise this week?','这周您希望我优先处理什么？','结尾问优先级。']
+['Just to give you a quick update: we spoke to fifteen clients this week, and fourteen are active.','快速汇报：本周联系十五位客户，十四位活跃。','先给总览数字和结论。'],
+['The main change: two clients moved to negotiation.','主要变化：两位客户进入谈判。','先总览后变化。'],
+['The main blocker is the retail client\'s budget approval. Could you join a call on Thursday?','卡点是零售客户的预算审批。您周四能参加电话会吗？','说清卡点并请求支持。']
 ],
 dialog:[
-[0,'Morning! How are we tracking on the rollout this week?','早上好！这周上线进展如何？'],
-[1,'Morning. Bottom line: we\'re on track for Friday. Training and testing are nearly done.','早上好。结论：按计划周五完成。培训和测试快结束。'],
-[0,'Nice. Is anything slowing you down?','不错。有拖慢进度吗？'],
-[1,'One blocker. The stock data is two days late, so I\'ve asked for a daily file.','阻碍：库存数据晚两天，已要求每天发一份。'],
-[0,'No worries. Do you need me to step in?','没关系。需要我出面吗？'],
-[1,'Yes, please. A word to their manager would help. I\'ll keep you posted.','需要的。您跟他们经理说一声就好。我会随时更新。']
+[0,'Morning! How are we tracking on the client pipeline this week?','早上好！这周客户管道进展如何？'],
+[1,'Morning. Bottom line: we spoke to fifteen clients this week, and fourteen are active. Two new leads came in.','早上好。结论：本周联系十五位客户，十四位活跃，新增两条线索。'],
+[0,'Good. Anything changed since last week?','不错。比上周有变化吗？'],
+[1,'Yes. Two moved to negotiation, but the retail quote is stalled on budget approval.','有。两位进入谈判，但零售报价卡在预算审批。'],
+[0,'Do you need support from me?','需要我支持吗？'],
+[1,'Yes, please. Could you join a short call on Thursday? I\'ll send the details today.','需要的。您周四能参加短会吗？我今天发细节给您。']
 ],
-quiz:{audio:'Bottom line: we\'re on track for Friday, but the warehouse data is two days late.',zh:'仍按周五完成，但仓库数据晚两天。',q:'目前的主要问题是什么？',options:['培训还没有开始','上线要推迟到下周','仓库数据晚了两天'],answer:2,why:'原文说 the data is two days late，仍 on track；培训已完成。'}
+quiz:{audio:'Bottom line: we spoke to fifteen clients this week, and fourteen are active. Two new leads came in.',zh:'本周联系十五位客户，十四位活跃，新增两条线索。',q:'本周沟通了多少位客户？',options:['十五位','十四位','二十四位'],answer:0,why:'原文说 we spoke to fifteen clients；fourteen 是活跃客户数。'}
 },
-{id:20,title:'数字与趋势',english:'Numbers & Trends',scene:'一页数据：收入、目标差距与原因',roles:['汇报对象','我'],
+{id:20,title:'客户与阶段',english:'Client Counts & Stages',scene:'说明客户数量、销售阶段与转化',roles:['汇报对象','我'],
 words:[
-['revenue','收入','Revenue was eighty-two thousand dollars in March.','三月收入八万二千元。'],
-['target','目标','We\'re six percent behind target.','比目标低百分之六。'],
-['gap','差距','Two delayed orders explain most of the gap.','两个延迟订单解释主要差距。'],
-['trend','趋势','The trend is improving since mid-month.','从月中起趋势在改善。'],
-['account for','占；解释','Two delayed orders account for most of the gap.','两个延迟订单占主要差距。']
+['stage','阶段','We track clients by sales stage.','按销售阶段跟进客户。'],
+['lead','线索','Eight leads are at first contact.','八条线索在首次接触。'],
+['sample','样品','Six clients are testing samples.','六位客户测试样品。'],
+['quotation','报价','Five clients are at quotation.','五位在报价阶段。'],
+['negotiation','谈判','Three clients are in negotiation.','三位客户在谈判。']
 ],
 phrases:[
-['Revenue came in at eighty-two thousand dollars, up four percent on February.','收入八万二千元，比二月增长百分之四。','先数字后对比。'],
-['We\'re six percent behind target; most of the gap is two delayed orders.','比目标低百分之六，差距主要来自两个延迟订单。','差距要配原因。'],
-['The good news is the trend has been improving since mid-month.','好消息是从月中起趋势一直在改善。','问题后补趋势。']
+['Twenty-four: eight at first contact, six in sampling, five at quotation, three in negotiation and two closed.','二十四位客户：八位首次接触、六位样品、五位报价、三位谈判、两位成交。','按阶段报数量。'],
+['This week three clients moved forward: one to quotation and two to negotiation.','本周三位推进：一位到报价，两位到谈判。','说清谁到了哪个阶段。'],
+['Two clients closed this week, so the close rate is about eight percent.','本周成交两位，成交率约百分之八。','转化要配客户总数。']
 ],
 dialog:[
-[0,'Thanks for joining. Could you walk me through the March numbers?','感谢参加。能带我看三月数字吗？'],
-[1,'Sure. Revenue was eighty-two thousand dollars, up four percent on February.','好的。收入八万二千元，比二月增长百分之四。'],
-[0,'Good. How does that compare with our target?','不错。和我们的目标相比呢？'],
-[1,'We\'re six percent behind target. Two delayed orders, worth about five thousand dollars, explain the gap.','比目标低百分之六。差距来自两个延迟订单，约五千元。'],
-[0,'Right. Is the trend getting better?','明白。趋势在好转吗？'],
-[1,'Yes. Weekly revenue has been rising since mid-month, so I expect to close the gap by April.','是的。周收入从月中起上升，预计四月补上差距。']
+[0,'Can you walk me through the client stages this week?','能带我看本周的客户阶段吗？'],
+[1,'Sure. Twenty-four clients in the pipeline: eight at first contact, six in sampling, five at quotation, three in negotiation and two closed.','好的。管道：八位首次接触、六位样品、五位报价、三位谈判、两位成交。'],
+[0,'How many moved forward this week?','本周有多少向前推进？'],
+[1,'Three: one from sampling to quotation, and two from quotation to negotiation.','三位：一位样品到报价，两位报价到谈判。'],
+[0,'And what\'s our conversion?','目前转化率如何？'],
+[1,'Two closed this week, so the close rate is about eight percent.','本周成交两位，成交率约百分之八。']
 ],
-quiz:{audio:'Revenue came in at eighty-two thousand dollars, up four percent on February. We\'re still six percent behind target.',zh:'收入八万二千元，比二月增长百分之四，比目标低百分之六。',q:'收入比二月增长了多少？',options:['百分之十四','百分之四','百分之四十'],answer:1,why:'原文说 up four percent on February；six percent 是低于目标。'}
+quiz:{audio:'We have twenty-four clients in the pipeline: eight at first contact, six in sampling, five at quotation, three in negotiation and two closed.',zh:'二十四位：八位首次接触、六位样品、五位报价、三位谈判、两位成交。',q:'报价阶段有几位客户？',options:['五位','六位','八位'],answer:0,why:'原文说 five at quotation；six 是样品，eight 是首次接触。'}
 },
-{id:21,title:'解释延期',english:'Explaining Delays',scene:'交付延期时说明原因、影响和补救',roles:['汇报对象','我'],
+{id:21,title:'金额与回款',english:'Amounts & Payments',scene:'订单金额、开票、回款、逾期与付款承诺',roles:['汇报对象','我'],
 words:[
-['delay','延期','I\'m afraid there will be a three-day delay.','恐怕要延期三天。'],
-['run into','遇到','We ran into a problem during final testing.','最终测试遇到问题。'],
-['impact','影响','The impact is the customer gets the order three days late.','客户晚三天收到货。'],
-['workaround','临时补救方案','As a workaround, we can send half on Friday.','临时补救：周五先发一半。'],
-['catch up','赶上','We can catch up on the rest by Monday.','剩余周一前赶上。']
+['invoice','发票；开票','We invoiced fifty thousand this month.','本月开票五万美元。'],
+['deposit','定金','The hotel client paid a deposit.','酒店客户付了定金。'],
+['balance','尾款；余额','The hotel balance is ten thousand dollars.','酒店客户尾款一万美元。'],
+['overdue','逾期','The retail balance is twelve days overdue.','零售客户尾款逾期十二天。'],
+['payment status','付款状态','The payment status is part-paid.','付款状态：部分回款。']
 ],
 phrases:[
-['I\'m afraid I have some bad news: the delivery will be three days late.','恐怕有个坏消息：交付要晚三天。','坏消息直接说。'],
-['It happened because a key part failed final testing.','原因是关键部件未通过最终测试。','用事实说原因。'],
-['To make up for it, we can send half the order on Friday and the rest on Monday.','补救方案：周五先发一半，其余周一发。','致歉后马上给补救方案。']
+['We\'ve invoiced fifty thousand dollars; thirty-five thousand is paid, so fifteen thousand is outstanding.','已开票五万，回款三万五，未回款一万五。','先开票回款，再报未回款。'],
+['Five thousand of the outstanding amount is overdue; the due date has passed.','未回款里五千已逾期，截止日已过。','逾期金额和 due date 说清。'],
+['The hotel client promised to pay the ten-thousand-dollar balance on Thursday.','酒店客户承诺周四付一万美元尾款。','承诺付款日不算到账。']
 ],
 dialog:[
-[0,'Hi, I was expecting your update today. Are we still on for Friday\'s delivery?','你好，我在等更新。周五还能交付吗？'],
-[1,'I\'m afraid not. There\'ll be a three-day delay: the order will now arrive on Monday.','恐怕不行。延期三天，订单周一才到。'],
-[0,'Okay. What happened?','好的。怎么回事？'],
-[1,'A key part failed testing, so we had to reorder it. The impact: only half can leave on Friday.','关键部件未通过测试，只能重订。影响是周五只能先发一半。'],
-[0,'That\'s not ideal. What\'s your plan to fix it?','这不太理想。有什么补救计划？'],
-[1,'We\'ll send half on Friday as a workaround, and the rest on Monday. I\'ll confirm the courier tomorrow.','补救方案是周五先发一半，其余周一发。明天确认承运。']
+[0,'Can you give me the payment picture for this month?','能说下本月回款情况吗？'],
+[1,'Sure. We\'ve invoiced fifty thousand dollars, with thirty-five thousand paid and fifteen thousand outstanding.','好的。已开票五万，回款三万五，未回款一万五。'],
+[0,'Is any of it overdue?','有逾期的吗？'],
+[1,'Five thousand is overdue: the retail balance is twelve days late. The other ten thousand is the hotel balance, due Thursday.','有。五千已逾期：零售尾款晚十二天。另一万是酒店尾款，周四到期。'],
+[0,'Has the hotel client confirmed the payment date?','酒店客户确认付款日期了吗？'],
+[1,'Yes, they promised to pay on Thursday. I\'ll get it in writing and update the payment status once it clears.','确认了，承诺周四付款。我拿到书面确认后，到账更新付款状态。']
 ],
-quiz:{audio:'The delivery will be three days late. A key part failed testing, so we\'ll send half the order on Friday and the rest on Monday.',zh:'交付晚三天。部件未通过测试，周五先发一半，其余周一发。',q:'说话人打算怎样减少延期的影响？',options:['把全部订单推迟到下周','取消订单并重新生产','周五先发一半订单，其余周一发'],answer:2,why:'原文说 send half the order on Friday and the rest on Monday。'}
+quiz:{audio:'We\'ve invoiced fifty thousand dollars this month. Thirty-five thousand has been paid, so fifteen thousand is outstanding. Five thousand of that is overdue.',zh:'本月开票五万，回款三万五，未回款一万五，五千逾期。',q:'目前未回款多少？',options:['三万五千美元','五万美元','一万五千美元'],answer:2,why:'原文说 fifteen thousand is outstanding；thirty-five thousand 已回款。'}
 },
-{id:22,title:'澄清听不懂',english:'Clarifying & Checking',scene:'没听清时请对方重复，确认时间、地区、数字',roles:['汇报对象','我'],
+{id:22,title:'听清与确认',english:'Clarifying Client Details',scene:'听不清客户名称、金额或日期时，请求放慢、重复或拼写并复述确认',roles:['汇报对象','我'],
 words:[
-['slow down','说慢一点','Sorry, could you slow down a little?','抱歉，您能说慢一点吗？'],
-['catch','听清','Sorry, I didn\'t quite catch the number.','数字没太听清。'],
-['repeat','重复一遍','Could you repeat the briefing time?','您能重复说明会时间吗？'],
-['confirm','确认','Let me confirm: Thursday the twelfth at nine thirty.','我确认：十二号周四九点半。'],
-['region','地区','Was that the North region or the South region?','是北区还是南区？']
+['slow down','说慢一点','Sorry, could you slow down a little?','抱歉，能说慢一点吗？'],
+['catch','听清','Sorry, I didn\'t quite catch the amount.','金额没太听清。'],
+['repeat','重复一遍','Could you repeat the client\'s name?','您能重复客户名称吗？'],
+['spell','拼写','Could you spell the contact\'s surname?','您能拼联系人姓氏吗？'],
+['confirm','确认','Let me confirm: fifteen thousand, due Thursday.','我确认：一万五，周四到期。']
 ],
 phrases:[
 ['Sorry, I didn\'t quite catch that. Could you say it again more slowly?','抱歉，没太听清。您能再慢一点说吗？','没听清很正常：先抱歉，请对方重复或放慢。'],
-['Let me check I\'ve got this right: Thursday the twelfth, nine thirty, North region.','我确认：十二号周四九点半，北区。','复述时间、地点、数字请确认。'],
-['Sorry, was that fifteen or fifty? And the North or South region?','抱歉，是十五还是五十？北区还是南区？','听不清时给两个选项。']
+['Could you spell the client\'s name for me? I want to get it right.','您能拼一下客户名称吗？我想确认。','名称或缩写没听清时请对方拼写。'],
+['Let me check I\'ve got this right: Client A, fifteen thousand, due Thursday.','我确认一下：Client A，一万五，周四到期。','复述客户、金额、日期请对方确认。']
 ],
 dialog:[
-[0,'So the briefing is Thursday the twelfth, nine thirty, for the North team. Can you make it?','说明会十二号周四九点半，面向北区。能参加吗？'],
-[1,'Sorry, I didn\'t quite catch that. Could you slow down? Was it the twelfth or the twentieth?','抱歉，没太听清。您能慢点吗？是十二号还是二十号？'],
-[0,'No worries. The twelfth, Thursday the twelfth.','没关系，十二号，周四十二号。'],
-[1,'Thanks. Was that the North or South region?','谢谢。是北区还是南区？'],
-[0,'The North region. And there are fifteen people, not fifty.','北区。十五个人，不是五十个。'],
-[1,'Got it: Thursday the twelfth, nine thirty, North region, fifteen people. I\'ll email to confirm.','明白：十二号周四九点半，北区，十五人。我发邮件确认。']
+[0,'Two quotes: Client A is fifteen thousand dollars, due Thursday; Client B is fifty thousand, due Tuesday.','两份报价：Client A 一万五，周四到期；Client B 五万，周二到期。'],
+[1,'Sorry, I didn\'t quite catch the amount. Could you slow down? Was Client A fifteen or fifty thousand?','抱歉，金额没太听清。您能慢点吗？Client A 是一万五还是五万？'],
+[0,'Fifteen thousand — fifteen, not fifty. And the contact is Ms. Lee.','一万五，不是五万。联系人 Ms. Lee。'],
+[1,'Thanks. Could you spell her surname for me? Is it Lee or Leigh?','谢谢。能拼下她的姓氏吗？是 Lee 还是 Leigh？'],
+[0,'L-E-E, Lee. So Client A is due Thursday, and Client B is due Tuesday.','L-E-E，Lee。Client A 周四到期，Client B 周二到期。'],
+[1,'Got it. Let me confirm: Client A, fifteen thousand, due Thursday; Client B, fifty thousand, due Tuesday. I\'ll note that down.','明白。我确认：Client A 一万五，周四到期；Client B 五万，周二到期。都记下来。']
 ],
-quiz:{audio:'The briefing is on Thursday the twelfth at nine thirty, in the North region. There are fifteen people on the list, not fifty.',zh:'说明会十二号周四九点半在北区。十五人，不是五十人。',q:'说明会安排在哪个地区，有多少人参加？',options:['北区，十五人','北区，五十人','南区，十五人'],answer:0,why:'原文说 fifteen people, not fifty 和 North region。'}
+quiz:{audio:'Client A\'s quote is fifteen thousand dollars, due Thursday. Client B\'s quote is fifty thousand dollars, due Tuesday.',zh:'Client A 报价一万五，周四到期；Client B 五万，周二到期。',q:'Client A 的报价金额是多少？',options:['五万美元','一万五千美元','五千美元'],answer:1,why:'原文说 Client A\'s quote is fifteen thousand，due Thursday；fifty thousand 与 Tuesday 属 Client B。'}
 },
-{id:23,title:'讲一页PPT',english:'Presenting One Slide',scene:'一分钟讲一页PPT：标题、趋势、原因与建议',roles:['汇报对象','我'],
+{id:23,title:'卡点与风险',english:'Stalled Deals & Risks',scene:'客户失联、等审批、比价、预算或交付卡点，区分预计成交与实际到账',roles:['汇报对象','我'],
 words:[
-['slide','幻灯片','This slide shows six weeks of sales.','最近六周的销售额。'],
-['chart','图表','The chart shows a clear upward trend from week two.','从第二周起明显上升。'],
-['peak','达到峰值','Sales peaked at three hundred units in week four.','第四周达到三百件的峰值。'],
-['level off','趋于平稳','After that, sales levelled off at around two hundred and fifty.','之后稳定在两百五十左右。'],
-['recommend','建议','I\'d recommend increasing stock for the two best sellers.','给两个畅销单品加库存。']
+['stalled','停滞的','Two deals are stalled.','本周两笔交易停滞。'],
+['on hold','搁置；暂停','The hotel deal is on hold pending budget approval.','酒店交易因预算审批搁置。'],
+['compare quotes','比价','The retail client is comparing quotes.','零售客户在比价。'],
+['expected close','预计成交','The expected close was Friday.','预计成交日是周五。'],
+['risk','风险','The retail deal may slip to next month.','零售交易可能拖到下月。']
 ],
 phrases:[
-['This slide shows weekly sales; the key message is sales are recovering.','这页展示周销售额，核心信息是销售回升。','先点标题和核心。'],
-['Sales peaked at three hundred in week four, then levelled off at around two hundred and fifty.','第四周达到三百的峰值，之后稳定在两百五十左右。','描述图表用 peak/level off。'],
-['The rise was mainly due to the new promotion. My recommendation is to repeat it next month.','上升主要因为新促销。建议下月再做。','趋势后紧跟原因和建议。']
+['The retail deal is stalled because the client is comparing quotes.','零售交易因客户比价而停滞。','卡点先说清原因。'],
+['The expected close has moved from Friday to next month.','预计成交从周五推到下月。','区分预计成交和实际到账。'],
+['The hotel deal is on hold pending budget approval. I\'ll follow up on Thursday.','酒店交易因预算审批搁置。我周四跟进。','每个卡点配具体下一步。']
 ],
 dialog:[
-[0,'You\'ve got one minute. Can you talk me through the slide?','你有一分钟。能讲讲这页PPT吗？'],
-[1,'Sure. The title is \'Weekly Sales\'. The chart shows an upward trend over six weeks.','好的。标题 Weekly Sales，图表显示六周上升。'],
-[0,'Where did the growth come from?','增长来自哪里？'],
-[1,'Sales peaked at three hundred in week four, then levelled off at around two hundred and fifty. Most of the rise came from two new products.','第四周三百的峰值，随后稳定在两百五十左右。增长主要来自两个新品。'],
-[0,'And what are you suggesting?','那你有什么建议？'],
-[1,'My recommendation is to stock up on those two products next month. If you agree, I\'ll send the plan today.','我建议下月给这两个产品加库存。同意的话，今天发计划。']
+[0,'Which deals are not moving this week?','这周哪些交易没进展？'],
+[1,'Two are stalled. The retail client is comparing quotes, and the hotel deal is on hold pending budget approval.','两笔停滞。零售客户在比价，酒店交易等预算审批。'],
+[0,'What\'s the risk to this month\'s numbers?','对本月数字有什么风险？'],
+[1,'The retail deal is the bigger risk. Its expected close has moved from Friday to next month, so we can\'t count it yet.','零售风险更大。预计成交从周五推到下月，暂不算进来。'],
+[0,'What\'s your next step on each?','这两笔下一步怎么做？'],
+[1,'I\'ll call the retail buyer on Tuesday to push for a decision, and follow up on the hotel budget on Thursday. If either slips, I\'ll flag it right away.','我周二给零售买家打电话推动决定，周四跟进酒店预算。再拖的话，我会马上标记风险。']
 ],
-quiz:{audio:'Sales peaked at three hundred units in week four, then levelled off at around two hundred and fifty units.',zh:'第四周三百件的峰值，之后稳定在两百五十件左右。',q:'第四周之后，销售额发生了什么变化？',options:['继续升到四百件','稳定在两百五十件左右','降到一百五十件'],answer:1,why:'原文说 peaked at three hundred in week four, then levelled off at around two hundred and fifty。'}
+quiz:{audio:'The retail deal is stalled because the client is comparing quotes. Its expected close has moved from Friday to next month.',zh:'零售交易因客户比价停滞，预计成交从周五推到下月。',q:'零售交易为什么停滞？',options:['客户在等预算审批','客户在比较报价','客户已经失联'],answer:1,why:'原文说 because the client is comparing quotes；预算审批是酒店的问题。'}
 },
-{id:24,title:'问答与跟进',english:'Q&A & Follow-Up',scene:'回答提问、说明未知，复述行动项与截止时间',roles:['汇报对象','我'],
+{id:24,title:'下一步与跟进',english:'Next Steps & Follow-Up',scene:'总结行动计划、联系优先级、付款承诺、负责人和截止时间，并请求协助',roles:['汇报对象','我'],
 words:[
-['follow up','跟进','I\'ll follow up with the warehouse and update you by Wednesday.','跟进仓库，周三前更新。'],
-['action item','行动项','Let me recap the action items before we wrap up.','结束前复述行动项。'],
-['deadline','截止时间','The deadline for the price list is Wednesday afternoon.','价格表截止周三下午。'],
-['find out','查清','I don\'t know yet, but I\'ll find out this afternoon.','今天下午会查清。'],
-['come back to you','答复您','I\'ll come back to you by Thursday with the figures.','周四前给您答复和数字。']
+['next step','下一步','The next step is to call the retail buyer.','下一步：周二给零售买家打电话。'],
+['priority','优先事项','The retail client is my top priority.','零售客户是我的首要事项。'],
+['action item','行动项','Let me recap the action items with deadlines.','复述行动项和截止时间。'],
+['deadline','截止时间','The deadline for the revised quote is Wednesday.','修改后报价截止周三。'],
+['follow up','跟进','I\'ll follow up on the hotel payment on Thursday.','我周四跟进酒店付款。']
 ],
 phrases:[
-['That\'s a good question. I don\'t have the exact figure yet, but I\'ll find out and come back to you by Thursday.','问题很好。我还没确切数字，会查清并在周四前答复。','不知道就直说，并给时间。'],
-['Just to recap the action items: I\'ll send the draft by Thursday noon, and you\'ll review it by Monday.','复述行动项：我周四中午前发草稿，您周一前审。','复述谁做什么、何时完成。'],
-['So the deadline is Friday, and I\'m the owner of that action. Is that right?','截止周五，这项行动我负责，对吗？','用复述加确认问句收尾。']
+['My priority this week is the retail client; I\'ll send the revised quote by Wednesday noon.','本周优先零售客户，周三中午前发修改后报价。','说清客户、动作和截止时间。'],
+['The hotel client promised to pay on Thursday, so I\'ll follow up on Wednesday to confirm.','酒店客户承诺周四付款，我周三跟进确认。','承诺付款日不等于到账日。'],
+['Could you introduce me to the retail buyer\'s manager? I\'ll send the action list by end of day.','能介绍零售买家的经理吗？今天下班前发行动清单。','请求具体协助并承诺书面跟进。']
 ],
 dialog:[
-[0,'Thanks for the update. Will the extra stock cover the May promotion?','谢谢更新。多备的库存够五月促销吗？'],
-[1,'Good question. I don\'t have the final number yet, but I\'ll check with the warehouse and come back by Thursday.','问题很好。我还没最终数字，会跟仓库核实，周四前答复。'],
-[0,'Okay. And who\'s going to update the price list?','好的。那谁来更新价格表？'],
-[1,'Sure. I\'ll send the new price list to the team by Wednesday afternoon.','我来。周三下午前发新价格表。'],
-[0,'Great. Can you recap the action items before we wrap up?','好的。结束前能复述一下行动项吗？'],
-[1,'Sure. I\'ll send the price list by Wednesday afternoon and confirm the stock figures by Thursday. Could you review them by Friday?','好的。周三下午前发价格表，周四前确认库存数字。您周五前能审阅吗？']
+[0,'Before we finish, what are the key next steps for this week?','结束前说下，本周关键下一步是什么？'],
+[1,'My top priority is the retail client. I\'ll call them on Tuesday and send the revised quote by Wednesday noon.','首要事项是零售客户。我周二打电话，周三中午前发修改报价。'],
+[0,'Who owns the hotel payment follow-up?','谁负责酒店付款跟进？'],
+[1,'I do. They promised to pay the ten-thousand-dollar balance on Thursday; I\'ll follow up on Wednesday and confirm the due date.','我负责。他们承诺周四付一万美元尾款，我周三跟进确认。'],
+[0,'Is there anything you need from me?','你需要我帮忙吗？'],
+[1,'Yes, please. Could you introduce me to the retail buyer\'s manager? I\'ll send the action list by end of day with owners and deadlines.','需要的。能介绍零售买家的经理吗？今天下班前发行动清单，含负责人和截止时间。']
 ],
-quiz:{audio:'I don\'t have the exact figure yet, but I\'ll check with the warehouse and come back to you by Thursday. The deadline for the price list is Wednesday afternoon.',zh:'我还没确切数字，会跟仓库核实，周四前答复。价格表截止周三下午。',q:'说话人承诺什么时候答复库存数字？',options:['周三下午','周五前','周四前'],answer:2,why:'原文说 come back to you by Thursday；Wednesday afternoon 是价格表截止时间。'}
+quiz:{audio:'I\'ll call the retail buyer on Tuesday and send the revised quote by Wednesday noon. I\'ll follow up on the hotel payment on Thursday.',zh:'周二给零售买家打电话，周三中午前发修改后报价，周四跟进酒店付款。',q:'什么时候发修改后的报价？',options:['周二','周四','周三中午前'],answer:2,why:'原文说 send the revised quote by Wednesday noon；Tuesday 是打电话，Thursday 是酒店付款。'}
 }
 ];

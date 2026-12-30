@@ -7,7 +7,7 @@
 var CACHE_PREFIX = 'Owen英语私厨-' + self.registration.scope + '-';
 var PREVIOUS_PREFIX = 'tianpule-shi-english-' + self.registration.scope + '-';
 /* build.py 会把唯一占位符替换为基于内容哈希的 shell-<hash>。 */
-var CACHE_NAME = CACHE_PREFIX + 'shell-cc3ba15f204aae15';
+var CACHE_NAME = CACHE_PREFIX + 'shell-e5553bf978fc3dd7';
 
 var PRECACHE_PATHS = [
   './index.html',

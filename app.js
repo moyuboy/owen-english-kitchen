@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const appName = document.title;
-  const VERSION = 'v1.4.0';
+  const VERSION = 'v1.5.0';
   const REPORTING = window.REPORTING || [];
   const business = [...FOOD, ...SALES, ...REPORTING];
   const courses = [...business, ...DAILY];
