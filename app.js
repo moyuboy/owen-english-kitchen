@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const appName = document.title;
-  const VERSION = 'v1.5.0';
+  const VERSION = 'v1.5.1';
   const REPORTING = window.REPORTING || [];
   const business = [...FOOD, ...SALES, ...REPORTING];
   const courses = [...business, ...DAILY];
@@ -304,7 +304,7 @@
     <div><strong>${p.newRemaining}</strong><small>今日新词剩余</small></div>
     <div><strong>${p.total}</strong><small>今日总数（张）</small></div>
   </div>
-  <p class="flashNewNote">今日新词：上限 ${p.newLimit} 张 · 已用 ${p.newUsed} 张 · 剩余 ${p.newRemaining} 张。每天重新计算。</p>
+  <p class="flashNewNote">今日新词：上限 ${p.newLimit} 张 · 已用 ${p.newUsed} 张 · 剩余 ${p.newRemaining} 张。每天重新计算；完整学一轮建议预留 20–30 分钟。</p>
   ${
     ready
       ? btn('flash-start', '开始今日单词卡' + ico('arrow', 18), 'primary') +
@@ -316,7 +316,6 @@
   <div class="sectionTitle"><h2 id="flashFreeTitle">自由练习</h2><span class="count">${flashCount('business') + flashCount('daily')} 个单词</span></div>
   <p class="flashFreeLead">自由练习不改变复习安排：不计入今日新词，也不调整任何单词的复习时间；成绩只在本轮统计。</p>
   <div class="flashFreeList">${free}</div>
-  <p class="flashFreeNote">自由练习不改变复习安排。</p>
 </section>`
     );
   }
@@ -416,7 +415,9 @@
     const card = $('.flashCard');
     if (card) card.focus({ preventScroll: true });
     const grades = $('.flashGrades');
-    if (grades && typeof grades.scrollIntoView === 'function') grades.scrollIntoView({ block: 'nearest' });
+    if (window.innerHeight < 600 && card && typeof card.scrollIntoView === 'function')
+      card.scrollIntoView({ block: 'start' });
+    else if (grades && typeof grades.scrollIntoView === 'function') grades.scrollIntoView({ block: 'nearest' });
     const entry = flashIndex.get(s.queue[0]);
     const zh = entry ? entry.zh : oldRow(s.queue[0])[1];
     announceFlash('已显示答案：' + zh + '。忘记按 1，模糊按 2，认识按 3。');
@@ -431,6 +432,22 @@
     if (!['again', 'hard', 'good'].includes(grade)) return;
     const key = s.queue[0];
     if (s.mode === 'daily') {
+      Study.sync();
+      if (Study.scheduled(key) === null && Study.newCardCount() >= (FC.NEW_LIMIT || 10)) {
+        s.queue = FC.advance(s.queue.slice(), key, 'good');
+        s.roundSize = Math.max(0, s.roundSize - 1);
+        if (s.origins) delete s.origins[key];
+        s.revealed = false;
+        Voice.stop();
+        if (!s.queue.length) s.finished = true;
+        render(true);
+        const done = $('.flashDone');
+        if (done) done.focus({ preventScroll: true });
+        if (s.finished) window.scrollTo(0, 0);
+        toast('今日新词额度已用完，已跳过未学新词；到期复习不受影响。');
+        announceFlash(s.finished ? '本轮完成；今日新词额度已用完。' : '今日新词额度已用完，已跳过一张未学新词。');
+        return;
+      }
       const result = FC.answer(Study, key, grade);
       if (result && result.isNew) s.newLearned += 1;
     }
@@ -447,7 +464,10 @@
       if (typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'nearest' });
     } else {
       const done = $('.flashDone');
-      if (done) done.focus({ preventScroll: true });
+      if (done) {
+        done.focus({ preventScroll: true });
+        window.scrollTo(0, 0);
+      }
     }
     if (s.finished) {
       announceFlash(
@@ -553,7 +573,7 @@
     <div class="coverTitle"><h1>${c.title}</h1><div lang="en">${c.english}</div></div>
     <div class="begin">${action}<span title="核心任务约 6 分钟；单词卡与自由练习可按自己的节奏继续">${ico('time', 16)} 核心任务约 6 分钟</span></div>
     ${btn('wardrobe', owen() + `<span class="dress">${ico('shirt', 16)}装扮</span>`, 'buddy', `更换${appName}的装扮与姿势`)}
-    </section>${flashEntry()}
+    </section><p class="studyPace">学习建议：核心单课约 6 分钟；加上单词卡和到期复习，建议每天预留 20–30 分钟。时间紧可先完成到期复习与核心课。</p>${flashEntry()}
  <div class="columns"><section><div class="sectionTitle"><h2>今日任务</h2><span class="count">${done.length} / 3 已完成</span></div>
  <div class="panel tasks">${titles.map((s, i) => link(`practice/${c.id}/${i}`, `<span class="tile t${i}">${ico(steps[i], 25)}</span><span class="desc"><strong>${s}</strong><small>${notes[i]}</small></span><span class="minutes">${done.includes(i) ? '<em>已完成</em>' : Study.position(c.id, i) ? '继续' : `${3 - i} 分钟`}</span>${ico(done.includes(i) ? 'check' : 'right', 19)}`, 'task')).join('')}</div></section>
  <section><div class="sectionTitle"><h2>每日一句</h2>${btn('rotate', ico('repeat', 16) + '换一句', 'textBtn')}</div>
