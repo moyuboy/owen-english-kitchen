@@ -3,10 +3,12 @@
   const appName = document.title;
   const BACKUP_META_KEY = 'Owen英语私厨.backup.v1';
   const GITHUB_CFG_KEY = 'Owen英语私厨.github.v1';
+  const GITHUB_SYNC_KEY = 'Owen英语私厨.github.sync.v1';
+  const BS = window.BACKUP_SYNC || null;
   const GITHUB_OWNER = 'moyuboy';
   const GITHUB_REPO = 'owen-english-kitchen-backup';
   const GITHUB_PATH = 'backups/learning-progress.json';
-  const VERSION = 'v1.7.0';
+  const VERSION = 'v1.7.1';
   const REPORTING = window.REPORTING || [];
   const business = [...FOOD, ...SALES, ...REPORTING];
   const courses = [...business, ...DAILY];
@@ -116,7 +118,13 @@
     reviewFirst = '';
   let flashSession = null;
   let githubBusy = false,
-    githubNotice = null;
+    githubNotice = null,
+    pendingGithubConnection = null,
+    githubRestoreCandidate = null,
+    githubUploadCandidate = null,
+    githubPendingFocus = '',
+    githubConfigDirty = false,
+    githubTransientDirty = false;
   let updatePromptPending = false;
   let currentDay = Study.today(),
     cacheState = '检查中',
@@ -133,8 +141,8 @@
     clearTimeout(timer);
     timer = setTimeout(() => el.classList.remove('visible'), 3100);
   }
-  function btn(action, content, cls = '', label = '', pressed) {
-    return `<button type="button" data-do="${esc(action)}" class="${cls}" ${pressed === undefined ? '' : `aria-pressed="${pressed}"`} ${label ? `aria-label="${esc(label)}" title="${esc(label)}"` : ''}>${content}</button>`;
+  function btn(action, content, cls = '', label = '', pressed, disabled = false) {
+    return `<button type="button" data-do="${esc(action)}" class="${cls}" ${pressed === undefined ? '' : `aria-pressed="${pressed}"`} ${label ? `aria-label="${esc(label)}" title="${esc(label)}"` : ''} ${disabled ? 'disabled' : ''}>${content}</button>`;
   }
   function link(to, content, cls = '', label = '') {
     return btn('go:' + to, content, cls, label);
@@ -732,6 +740,7 @@ function lastBackupLabel() {
   return meta ? formatBackupTime(meta.at) : '尚未备份';
 }
 function formatBackupTime(iso) {
+  if (typeof iso !== 'string' || !iso) return '';
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return '';
   return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
@@ -739,6 +748,21 @@ function formatBackupTime(iso) {
 function backupReminder() {
   const meta = backupMeta();
   const ageDays = meta ? (Date.now() - Date.parse(meta.at)) / 86400000 : Infinity;
+  const cfg = githubConfig();
+  if (cfg && BS && hasLearningData()) {
+    const sync = githubSyncState(cfg);
+    const baseline = sync.baselineFingerprint;
+    const fp = githubFingerprint(githubLocalState());
+    let show = false;
+    if (baseline) show = !!fp && fp !== baseline;
+    else {
+      const last = githubValidTime(cfg.lastAt) ? Date.parse(cfg.lastAt) : NaN;
+      show = !Number.isFinite(last) || (Date.now() - last) / 86400000 >= 7;
+    }
+    if (!show) return '';
+    const lastLabel = formatBackupTime(cfg.lastAt) || lastBackupLabel();
+    return '<section class="panel backupReminder" id="backupReminder" aria-labelledby="backupReminderTitle"><div><strong id="backupReminderTitle">本地有学习改动尚未上传到 GitHub</strong><p>本地有学习改动尚未上传到 GitHub（上次备份：' + esc(lastLabel) + '）。上传后 GitHub 上的备份会与本机学习记录保持一致。</p></div><div class="backupReminderActions">' + btn('github-reminder-backup', ico('upload', 18) + '上传到 GitHub', 'primary') + btn('export-backup', ico('download', 18) + '导出文件', 'secondary') + '</div></section>';
+  }
   if (!hasLearningData() || ageDays < 7) return '';
   return '<section class="panel backupReminder" id="backupReminder" aria-labelledby="backupReminderTitle"><div><strong id="backupReminderTitle">给学习记录留一份备份</strong><p>学习记录只保存在这台设备的浏览器里。上次备份：' + lastBackupLabel() + '。建议每周导出一次，保存到网盘、电脑或 iCloud 等应用之外的位置。也可在下方使用 GitHub 私有仓库备份。</p></div>' + btn('export-backup', ico('download', 18) + '立即备份', 'primary') + '</section>';
 }
@@ -749,11 +773,34 @@ function markBackupDone() {
   const reminder = $('#backupReminder');
   if (reminder) reminder.remove();
 }
+  // ===== GitHub 单人备份：连接方向选择、恢复确认、上传保护与多标签同步 =====
+  function githubTimeOrUnknown(iso) {
+    return githubValidTime(iso) && formatBackupTime(iso) ? formatBackupTime(iso) : '未记录时间';
+  }
+  function githubValidTime(iso) {
+    return typeof iso === 'string' && Number.isFinite(Date.parse(iso));
+  }
+  function githubTokenCheck(token) {
+    try {
+      if (BS && typeof BS.checkTokenExpiry === 'function') {
+        const checked = BS.checkTokenExpiry(token);
+        if (checked && typeof checked === 'object')
+          return {
+            known: !!checked.known,
+            expMs: typeof checked.expMs === 'number' && Number.isFinite(checked.expMs) ? checked.expMs : null,
+            daysLeft: typeof checked.daysLeft === 'number' && Number.isFinite(checked.daysLeft) ? checked.daysLeft : null,
+            state: checked.state || 'unknown',
+          };
+      }
+    } catch (error) {}
+    return { known: false, expMs: null, daysLeft: null, state: 'unknown' };
+  }
   function githubConfig() {
     try {
       const c = JSON.parse(localStorage.getItem(GITHUB_CFG_KEY) || 'null');
       if (
         c &&
+        typeof c === 'object' &&
         typeof c.owner === 'string' &&
         /^[A-Za-z0-9-]+$/.test(c.owner) &&
         typeof c.repo === 'string' &&
@@ -761,8 +808,16 @@ function markBackupDone() {
         githubPathOk(c.path) &&
         typeof c.token === 'string' &&
         c.token.trim()
-      )
-        return c;
+      ) {
+        const cfg = { owner: c.owner, repo: c.repo, path: c.path, token: c.token };
+        if (githubValidTime(c.lastAt)) cfg.lastAt = c.lastAt;
+        let expMs =
+          typeof c.tokenExpMs === 'number' && Number.isFinite(c.tokenExpMs) ? c.tokenExpMs : null;
+        const checked = githubTokenCheck(c.token);
+        if (checked.known && Number.isFinite(checked.expMs)) expMs = checked.expMs;
+        cfg.tokenExpMs = expMs;
+        return cfg;
+      }
     } catch (error) {}
     return null;
   }
@@ -776,7 +831,79 @@ function markBackupDone() {
   }
   function saveGithubConfig(cfg) {
     try {
-      localStorage.setItem(GITHUB_CFG_KEY, JSON.stringify(cfg));
+      const checked = githubTokenCheck(cfg.token);
+      const stored = {
+        owner: cfg.owner,
+        repo: cfg.repo,
+        path: cfg.path,
+        token: cfg.token,
+        tokenExpMs: checked.known && Number.isFinite(checked.expMs) ? checked.expMs : null,
+      };
+      if (githubValidTime(cfg.lastAt)) stored.lastAt = cfg.lastAt;
+      localStorage.setItem(GITHUB_CFG_KEY, JSON.stringify(stored));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+  function githubScope(cfg) {
+    return cfg.owner + '/' + cfg.repo + ':' + cfg.path;
+  }
+  function githubEmptySync(scope) {
+    return {
+      scope,
+      baselineFingerprint: null,
+      lastExportedAt: null,
+      lastAt: null,
+      lastSha: null,
+      lastRestoreAt: null,
+      lastRestoreExportedAt: null,
+      lastRestoreSummary: null,
+    };
+  }
+  function githubSyncState(cfg) {
+    const scope = cfg ? githubScope(cfg) : '';
+    const empty = githubEmptySync(scope);
+    try {
+      const raw = JSON.parse(localStorage.getItem(GITHUB_SYNC_KEY) || 'null');
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.scope !== scope) return empty;
+      const text = (value) => (typeof value === 'string' && value ? value : null);
+      const summary =
+        raw.lastRestoreSummary && typeof raw.lastRestoreSummary === 'object' && !Array.isArray(raw.lastRestoreSummary)
+          ? raw.lastRestoreSummary
+          : null;
+      return {
+        scope,
+        baselineFingerprint: text(raw.baselineFingerprint),
+        lastExportedAt: text(raw.lastExportedAt),
+        lastAt: text(raw.lastAt),
+        lastSha: text(raw.lastSha),
+        lastRestoreAt: text(raw.lastRestoreAt),
+        lastRestoreExportedAt: text(raw.lastRestoreExportedAt),
+        lastRestoreSummary: summary,
+      };
+    } catch (error) {
+      return empty;
+    }
+  }
+  function saveGithubSyncState(state) {
+    try {
+      const scope = state && typeof state.scope === 'string' ? state.scope : '';
+      const value = (v) => (typeof v === 'string' && v ? v : null);
+      localStorage.setItem(
+        GITHUB_SYNC_KEY,
+        JSON.stringify({
+          scope,
+          baselineFingerprint: value(state.baselineFingerprint),
+          lastExportedAt: value(state.lastExportedAt),
+          lastAt: value(state.lastAt),
+          lastSha: value(state.lastSha),
+          lastRestoreAt: value(state.lastRestoreAt),
+          lastRestoreExportedAt: value(state.lastRestoreExportedAt),
+          lastRestoreSummary:
+            state.lastRestoreSummary && typeof state.lastRestoreSummary === 'object' ? state.lastRestoreSummary : null,
+        }),
+      );
       return true;
     } catch (error) {
       return false;
@@ -792,26 +919,48 @@ function markBackupDone() {
   }
   function githubSetBusy(on) {
     githubBusy = on;
-    document
-      .querySelectorAll(
-        '[data-do="github-backup"], [data-do="github-restore"], [data-do="github-connect"], [data-do="github-save"], [data-do="github-disconnect"]',
-      )
-      .forEach((button) => {
-        button.disabled = on;
-      });
+    document.querySelectorAll('[data-do^="github-"]').forEach((button) => {
+      button.disabled = on;
+    });
+    if (!on) {
+      if (githubConfigDirty) {
+        const stale = githubTransientDirty;
+        githubConfigDirty = false;
+        githubTransientDirty = false;
+        if (stale) {
+          pendingGithubConnection = null;
+          githubRestoreCandidate = null;
+          githubUploadCandidate = null;
+        }
+        if (wardrobeOpen()) pendingSyncRender = true;
+        else render(true);
+      }
+      const selector = githubPendingFocus;
+      githubPendingFocus = '';
+      if (selector) {
+        const target = $(selector);
+        if (target && !target.disabled) target.focus({ preventScroll: true });
+      }
+    }
+  }
+  function ghBtn(action, content, cls = '', label = '') {
+    return btn(action, content, cls, label, undefined, githubBusy);
   }
   function githubDefaultFields(cfg) {
+    const source = pendingGithubConnection || cfg;
     return {
-      repo: cfg ? cfg.owner + '/' + cfg.repo : GITHUB_OWNER + '/' + GITHUB_REPO,
-      path: cfg ? cfg.path : GITHUB_PATH,
+      repo: source ? source.owner + '/' + source.repo : GITHUB_OWNER + '/' + GITHUB_REPO,
+      path: source ? source.path : GITHUB_PATH,
     };
   }
   function githubReadConfigInputs() {
+    const cfg = githubConfig();
+    const pending = pendingGithubConnection;
     const repoInput = document.getElementById('githubRepo');
     const tokenInput = document.getElementById('githubToken');
     const pathInput = document.getElementById('githubPath');
     const repoText = String(repoInput ? repoInput.value : '').trim();
-    const token = String(tokenInput ? tokenInput.value : '').trim();
+    const token = String(tokenInput ? tokenInput.value : '').trim() || (cfg ? cfg.token : '') || (pending ? pending.token : '');
     const path = String(pathInput ? pathInput.value : '')
       .trim()
       .replace(/^\/+/, '');
@@ -822,22 +971,20 @@ function markBackupDone() {
     if (!token) return { error: '请填写 GitHub Fine-grained token。' };
     return { config: { owner: match[1], repo: match[2], path, token } };
   }
-  function githubEndpoint(cfg) {
+  function githubRepoEndpoint(cfg) {
     return (
-      'https://api.github.com/repos/' +
-      encodeURIComponent(cfg.owner) +
-      '/' +
-      encodeURIComponent(cfg.repo) +
-      '/contents/' +
-      cfg.path.split('/').map(encodeURIComponent).join('/')
+      'https://api.github.com/repos/' + encodeURIComponent(cfg.owner) + '/' + encodeURIComponent(cfg.repo)
     );
+  }
+  function githubEndpoint(cfg) {
+    return githubRepoEndpoint(cfg) + '/contents/' + cfg.path.split('/').map(encodeURIComponent).join('/');
   }
   async function githubRequest(cfg, options = {}) {
     if (typeof fetch !== 'function') throw new Error('当前浏览器无法连接 GitHub，请更新浏览器或改用文件备份。');
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
     try {
-      return await fetch(githubEndpoint(cfg), {
+      return await fetch(options.kind === 'repo' ? githubRepoEndpoint(cfg) : githubEndpoint(cfg), {
         method: options.method || 'GET',
         headers: {
           Accept: 'application/vnd.github+json',
@@ -856,15 +1003,17 @@ function markBackupDone() {
       if (timer) clearTimeout(timer);
     }
   }
-  function githubHttpMessage(status, action) {
+  const GITHUB_CONFLICT_MESSAGE =
+    'GitHub 上的备份在本次操作期间被更新。为避免覆盖，已停止本次上传，未重试；请重新检查后再操作。';
+  function githubHttpMessage(status, action, hadSha = false) {
     if (status === 401) return 'GitHub 令牌无效或已过期，请更新令牌后重试。';
     if (status === 403)
       return 'GitHub 拒绝访问：请确认令牌有该私有仓库 Contents 的 Read and write 权限。';
     if (status === 404)
       return action === '恢复'
         ? 'GitHub 备份仓库中还没有找到备份文件，请先点“备份到 GitHub”。'
-        : '找不到备份仓库或没有写入权限，请检查仓库名称和令牌权限。';
-    if (status === 409) return 'GitHub 上的备份刚刚被更新，请再点一次备份。';
+        : '找不到备份仓库或没有访问权限，请检查仓库名称和令牌权限。';
+    if (status === 409 || (status === 422 && hadSha)) return GITHUB_CONFLICT_MESSAGE;
     if (status === 422) return 'GitHub 无法写入备份：请确认仓库不是空的，且已在默认分支创建 README。';
     if (status === 413) return '备份内容超过 GitHub 单个文件限制。';
     if (status === 429) return 'GitHub 请求过于频繁，请稍后再试。';
@@ -884,25 +1033,220 @@ function markBackupDone() {
     const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
     return new TextDecoder().decode(bytes);
   }
-  async function githubPutBackup(cfg) {
+  function githubLocalState() {
+    try {
+      if (typeof Study.sync === 'function') Study.sync();
+      if (typeof Study.exportBackup !== 'function') return null;
+      const backup = Study.exportBackup();
+      return backup && backup.state ? backup.state : null;
+    } catch (error) {
+      return null;
+    }
+  }
+  function githubFingerprint(state) {
+    if (!BS || !state) return '';
+    try {
+      return BS.fingerprint(state);
+    } catch (error) {
+      return '';
+    }
+  }
+  function githubSummarize(state) {
+    if (!BS || !state) return null;
+    try {
+      return BS.summarizeState(state);
+    } catch (error) {
+      return null;
+    }
+  }
+  function githubSummaryLine(summary) {
+    const s = summary || {};
+    const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+    return (
+      '已学词句 ' +
+      n(s.learned) +
+      ' · 完成任务 ' +
+      n(s.doneTasks) +
+      ' · 完成课程 ' +
+      n(s.completedLessons) +
+      ' · 累计复习 ' +
+      n(s.reviews) +
+      ' 次 · 收藏 ' +
+      n(s.stars)
+    );
+  }
+  function githubReasonsText(reasons) {
+    if (!Array.isArray(reasons)) return '';
+    return reasons
+      .filter((item) => typeof item === 'string' && item.trim())
+      .map((item) => {
+        const text = item.trim();
+        return /[。！？；]$/.test(text) ? text : text + '。';
+      })
+      .join('');
+  }
+  function githubNewerLabel(comparison) {
+    const newer = comparison && comparison.newer;
+    if (newer === 'local') return '本地较新';
+    if (newer === 'remote') return '云端备份较新';
+    if (newer === 'same') return '内容一致';
+    return '无法确认哪一边更新';
+  }
+  function githubTokenDisplay(cfg) {
+    const checked = githubTokenCheck(cfg.token);
+    let expMs = checked.known && Number.isFinite(checked.expMs) ? checked.expMs : null;
+    if (expMs === null && typeof cfg.tokenExpMs === 'number' && Number.isFinite(cfg.tokenExpMs))
+      expMs = cfg.tokenExpMs;
+    if (expMs === null)
+      return {
+        cls: '',
+        text: '当前令牌未标注到期时间（例如无到期日令牌），请以 GitHub 设置为准。',
+      };
+    const daysLeft = Math.floor((expMs - Date.now()) / 86400000);
+    const date = formatBackupTime(new Date(expMs).toISOString()).slice(0, 10);
+    if (expMs <= Date.now()) return { cls: 'error', text: '令牌已过期（到期日：' + date + '）' };
+    if (daysLeft <= 7)
+      return { cls: 'warn', text: '令牌将在 ' + Math.max(0, daysLeft) + ' 天内到期（到期日：' + date + '）' };
+    return { cls: 'ok', text: '令牌有效期至 ' + date };
+  }
+  function githubSyncBadge(cfg) {
+    const sync = githubSyncState(cfg);
+    if (!sync.baselineFingerprint)
+      return { sync, cls: 'neutral', text: '已连接配置，尚未确认本地与云端是否一致' };
+    const fp = githubFingerprint(githubLocalState());
+    if (!fp) return { sync, cls: 'neutral', text: '已连接配置，尚未确认本地与云端是否一致' };
+    if (fp === sync.baselineFingerprint)
+      return { sync, cls: 'ok', text: '本地与云端一致（与上次上传/恢复内容相同）' };
+    return {
+      sync,
+      cls: 'warn',
+      text: '本地有改动，尚未上传到 GitHub（自上次上传或恢复后本地学习记录有变化）',
+    };
+  }
+  function githubCompareLocalRemote(localState, remoteInfo, cfgLike) {
+    if (!BS || !localState || !remoteInfo || !remoteInfo.envelope) return null;
+    let sync = null;
+    try {
+      if (cfgLike && cfgLike.owner && cfgLike.repo && cfgLike.path) sync = githubSyncState(cfgLike);
+    } catch (error) {}
+    const baseline = sync ? sync.baselineFingerprint : null;
+    const fp = githubFingerprint(localState);
+    const localIsBaseline = baseline !== null && fp === baseline;
+    try {
+      return BS.compareStates(localState, remoteInfo.envelope.state, {
+        localIsBaseline,
+        localExportedAt: (sync && (sync.lastExportedAt || sync.lastAt)) || '',
+        remoteExportedAt: remoteInfo.exportedAt || '',
+      });
+    } catch (error) {
+      return null;
+    }
+  }
+  function githubCompareRows(localSummary, remoteSummary, localTime, remoteTime) {
+    const ls = localSummary || {};
+    const rs = remoteSummary || {};
+    const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+    const row = (label, a, b, head) =>
+      '<div class="githubCompareRow' + (head ? ' head' : '') + '"><span>' +
+      label +
+      '</span><span>' +
+      a +
+      '</span><span>' +
+      b +
+      '</span></div>';
+    const rows = [
+      row('', '本地', 'GitHub 云端', true),
+      row('导出时间', esc(githubTimeOrUnknown(localTime)), esc(githubTimeOrUnknown(remoteTime))),
+      row('已学词句', n(ls.learned), n(rs.learned)),
+      row('完成任务', n(ls.doneTasks), n(rs.doneTasks)),
+      row('完成课程', n(ls.completedLessons), n(rs.completedLessons)),
+      row('复习次数', n(ls.reviews), n(rs.reviews)),
+      row('收藏', n(ls.stars), n(rs.stars)),
+    ];
+    return '<div class="githubCompare" role="group" aria-label="本地与云端备份对比">' + rows.join('') + '</div>';
+  }
+  function githubCompareAddendum(comparison, localState, cfgLike) {
+    if (!comparison) return '';
+    let baseline = null;
+    try {
+      if (cfgLike && cfgLike.owner && cfgLike.repo && cfgLike.path) baseline = githubSyncState(cfgLike).baselineFingerprint;
+    } catch (error) {}
+    const fp = githubFingerprint(localState);
+    const localIsBaseline = baseline !== null && fp === baseline;
+    const parts = [];
+    if (comparison.equal) {
+      parts.push('本地与云端内容完全一致，无需恢复。');
+      return parts.join('');
+    }
+    const diff = comparison.timeDiffMinutes;
+    if (typeof diff === 'number' && Number.isFinite(diff) && Math.abs(diff) >= 1) {
+      const mins = Math.round(Math.abs(diff) * 10) / 10;
+      if (localIsBaseline)
+        parts.push('云端备份与上次同步的内容不同；本地自上次同步后未改动（时间差约 ' + mins + ' 分钟），建议以云端为准。');
+      else if (comparison.newer === 'remote' && diff > 0)
+        parts.push('云端备份导出时间比本地同步基准晚约 ' + mins + ' 分钟（云端更新）。');
+      else if (comparison.newer === 'local' && diff < 0)
+        parts.push('本地同步基准时间比云端备份晚约 ' + mins + ' 分钟（云端备份较旧）。');
+      else
+        parts.push('双方时间记录相差约 ' + mins + ' 分钟，但仅凭时间无法确认哪份内容更新，请核对上方规模。');
+    }
+    if (localIsBaseline) parts.push('本地自上次同步后未改动。');
+    else if (baseline === null || fp !== baseline)
+      parts.push('本地自上次备份后有修改，覆盖会丢失这些本地改动。');
+    return parts.join('');
+  }
+  async function githubReadRemote(cfg, options = {}) {
+    if (!BS) throw new Error('备份同步模块尚未加载，请刷新页面后重试。');
+    const res = await githubRequest(cfg);
+    if (res.status === 404)
+      return { exists: false, sha: '', envelope: null, fingerprint: '', summary: null, exportedAt: '', text: '' };
+    if (!res.ok) throw new Error(githubHttpMessage(res.status, options.action || '读取备份'));
+    let info;
+    try {
+      info = await res.json();
+    } catch (error) {
+      throw new Error('GitHub 返回的备份内容无法读取，请稍后重试。');
+    }
+    if (!info || typeof info.content !== 'string' || !info.content)
+      throw new Error('GitHub 返回的备份缺少文件内容，请稍后重试。');
+    if (typeof info.size === 'number' && info.size > 1024 * 1024)
+      throw new Error('GitHub 上的备份文件超过 1MB，无法恢复。');
+    if (typeof info.sha !== 'string' || !info.sha)
+      throw new Error('GitHub 返回的备份信息缺少版本号，请稍后重试。');
+    let text;
+    try {
+      text = base64ToUtf8(info.content);
+    } catch (error) {
+      throw new Error('GitHub 返回的备份内容无法解码，请稍后重试。');
+    }
+    const parsed = BS.parseEnvelope(text);
+    if (!parsed || !parsed.ok) {
+      const reason = parsed && parsed.error ? parsed.error : '无法识别备份格式';
+      if (options.forUpload)
+        throw new Error('远端文件无法识别，为避免误覆盖已停止上传（' + reason + '）。');
+      throw new Error('远端文件不是有效的本应用备份（' + reason + '），为避免误覆盖已停止。');
+    }
+    const exportedAt = parsed.envelope && typeof parsed.envelope.exportedAt === 'string' ? parsed.envelope.exportedAt : '';
+    return {
+      exists: true,
+      sha: info.sha,
+      envelope: parsed.envelope,
+      fingerprint: parsed.fingerprint,
+      summary: parsed.summary || githubSummarize(parsed.envelope.state),
+      exportedAt,
+      text,
+    };
+  }
+  async function githubPutRemote(cfg, sha) {
+    if (!BS) throw new Error('备份同步模块尚未加载，请刷新页面后重试。');
     if (typeof Study.exportBackup !== 'function')
       throw new Error('当前版本暂不支持备份学习记录，请刷新页面后再试。');
-    const content = JSON.stringify(Study.exportBackup(), null, 2);
-    const getRes = await githubRequest(cfg);
-    let sha = '';
-    if (getRes.status === 200) {
-      let info;
-      try {
-        info = await getRes.json();
-      } catch (error) {
-        throw new Error('GitHub 返回的备份信息无法识别，请稍后重试。');
-      }
-      if (!info || typeof info.sha !== 'string' || !info.sha)
-        throw new Error('GitHub 返回的备份信息缺少版本号，请稍后重试。');
-      sha = info.sha;
-    } else if (getRes.status !== 404) {
-      throw new Error(githubHttpMessage(getRes.status, '读取备份'));
-    }
+    try {
+      if (typeof Study.sync === 'function') Study.sync();
+    } catch (error) {}
+    const exported = Study.exportBackup();
+    const fp = BS.fingerprint(exported.state);
+    const content = JSON.stringify(exported, null, 2);
     const putRes = await githubRequest(cfg, {
       method: 'PUT',
       body: {
@@ -911,83 +1255,393 @@ function markBackupDone() {
         ...(sha ? { sha } : {}),
       },
     });
-    if (!putRes.ok) throw new Error(githubHttpMessage(putRes.status, '上传备份'));
-    return { ...cfg, lastAt: new Date().toISOString() };
-  }
-  async function githubReadBackup(cfg) {
-    const res = await githubRequest(cfg);
-    if (!res.ok) throw new Error(githubHttpMessage(res.status, '恢复'));
-    let info;
+    if (!putRes.ok) throw new Error(githubHttpMessage(putRes.status, '上传备份', !!sha));
+    let resultSha = sha || '';
     try {
-      info = await res.json();
-    } catch (error) {
-      throw new Error('GitHub 返回的备份内容无法读取，请稍后重试。');
-    }
-    if (!info || typeof info.content !== 'string')
-      throw new Error('GitHub 返回的备份内容无法读取，请稍后重试。');
-    if (typeof info.size === 'number' && info.size > 1024 * 1024)
-      throw new Error('GitHub 上的备份文件超过 1MB，无法恢复。');
-    return base64ToUtf8(info.content);
+      const json = await putRes.json();
+      if (json && json.content && typeof json.content.sha === 'string' && json.content.sha)
+        resultSha = json.content.sha;
+    } catch (error) {}
+    return { fp, sha: resultSha, exportedAt: exported.exportedAt };
   }
-  async function githubSaveConnection() {
+  function githubRemoteInput(remote) {
+    return remote && remote.exists
+      ? {
+          fingerprint: remote.fingerprint,
+          summary: remote.summary,
+          exportedAt: remote.exportedAt,
+          state: remote.envelope ? remote.envelope.state : undefined,
+        }
+      : null;
+  }
+  async function githubCheckConnection() {
     if (githubBusy) return;
     const read = githubReadConfigInputs();
     if (read.error) {
       githubMessage(read.error, 'error');
       return;
     }
-    const had = !!githubConfig();
-    githubSetBusy(true);
-    githubMessage(had ? '正在更新 GitHub 连接并上传备份…' : '正在连接 GitHub 并上传备份…');
-    try {
-      const updated = await githubPutBackup(read.config);
-      const saved = saveGithubConfig(updated);
-      markBackupDone();
-      githubMessage(
-        saved
-          ? had
-            ? '已更新 GitHub 连接并上传当前学习记录。'
-            : '已连接 GitHub 并上传当前学习记录。'
-          : '已上传到 GitHub，但当前浏览器无法保存连接设置，刷新后需要重新输入令牌。',
-        saved ? 'ok' : '',
-      );
-      render(true);
-      const target = $('[data-do="github-backup"]');
-      if (target) target.focus({ preventScroll: true });
-    } catch (error) {
-      githubMessage(error && error.message ? error.message : '连接 GitHub 失败，请检查网络、仓库和令牌后重试。', 'error');
-    } finally {
-      githubSetBusy(false);
-    }
-  }
-  async function githubBackupNow() {
-    if (githubBusy) return;
-    const cfg = githubConfig();
-    if (!cfg) {
-      githubMessage('请先连接 GitHub 私有仓库。', 'error');
+    if (!BS) {
+      githubMessage('备份同步模块尚未加载，请刷新页面后重试。', 'error');
       return;
     }
     githubSetBusy(true);
-    githubMessage('正在备份到 GitHub…');
+    githubMessage('正在检查 GitHub 连接与远端备份…');
+    pendingGithubConnection = null;
+    githubRestoreCandidate = null;
+    githubUploadCandidate = null;
     try {
-      const updated = await githubPutBackup(cfg);
-      const saved = saveGithubConfig(updated);
-      markBackupDone();
-      const label = formatBackupTime(updated.lastAt);
-      const last = $('#githubLast');
-      if (last) last.textContent = '上次 GitHub 备份：' + label;
-      githubMessage(
-        saved ? '已备份到 GitHub（' + label + '）。' : '已备份到 GitHub，但当前浏览器无法保存连接设置。',
-        saved ? 'ok' : '',
-      );
+      const cfg = read.config;
+      const metaRes = await githubRequest(cfg, { kind: 'repo' });
+      if (!metaRes.ok) {
+        if (metaRes.status === 401) throw new Error('GitHub 令牌无效或已过期，请更新令牌后重试。');
+        if (metaRes.status === 403)
+          throw new Error('GitHub 拒绝访问：请确认令牌有该私有仓库 Contents 的 Read and write 权限。');
+        if (metaRes.status === 404)
+          throw new Error('找不到备份仓库或没有访问权限，请检查仓库名称和令牌权限。');
+        throw new Error(githubHttpMessage(metaRes.status, '检查仓库'));
+      }
+      let meta = null;
+      try {
+        meta = await metaRes.json();
+      } catch (error) {}
+      const isPublic = !!meta && meta.private === false;
+      const remote = await githubReadRemote(cfg);
+      const localState = githubLocalState();
+      if (!localState) throw new Error('无法读取本地学习记录，请刷新页面后重试。');
+      const localHasData = hasLearningData();
+      const classification = BS.classifyConnection(localState, githubRemoteInput(remote), localHasData);
+      const comparison =
+        remote.exists && localState
+          ? githubCompareLocalRemote(localState, remote, {
+              owner: cfg.owner,
+              repo: cfg.repo,
+              path: cfg.path,
+            })
+          : null;
+      pendingGithubConnection = {
+        owner: cfg.owner,
+        repo: cfg.repo,
+        path: cfg.path,
+        token: cfg.token,
+        remoteInfo: remote.exists ? remote : null,
+        classification,
+        comparison,
+        publicRepo: isPublic,
+      };
+      githubMessage('');
+      render(true);
     } catch (error) {
       githubMessage(
-        error && error.message ? error.message : 'GitHub 备份失败，请稍后重试。当前学习记录没有变化。',
+        error && error.message ? error.message : '检查 GitHub 连接失败，请检查网络、仓库和令牌后重试。',
         'error',
       );
     } finally {
       githubSetBusy(false);
     }
+  }
+  function githubConnectChoice() {
+    const pending = pendingGithubConnection;
+    if (!pending) return '';
+    const classification = pending.classification || {};
+    const direction = classification.direction || 'both-have-data';
+    const remote = pending.remoteInfo;
+    const localState = githubLocalState();
+    const localSummary = githubSummarize(localState) || classification.summaryLocal || {};
+    const remoteSummary = remote && (remote.summary || githubSummarize(remote.envelope && remote.envelope.state));
+    const cfgLike = { owner: pending.owner, repo: pending.repo, path: pending.path, token: pending.token };
+    const comparison = remote ? pending.comparison || githubCompareLocalRemote(localState, remote, cfgLike) : null;
+    const warning = pending.publicRepo
+      ? '<p class="githubWarn" id="githubPublicRepo">当前是公开仓库：备份文件可能被他人查看，建议改用私有仓库，仍可继续连接。</p>'
+      : '';
+    const actions = (items) => '<div class="githubChoiceActions">' + items.join('') + '</div>';
+    let body = '';
+    let buttons = '';
+    if (direction === 'empty-remote') {
+      body =
+        '<p>GitHub 上还没有备份文件。确认后将本地当前进度上传，建立初始备份（已学词句 ' +
+        (localSummary.learned || 0) +
+        '、完成任务 ' +
+        (localSummary.doneTasks || 0) +
+        '）。</p>';
+      buttons = actions([
+        ghBtn('github-connect-upload', '确认上传本地进度作为初始备份', 'primary'),
+        ghBtn('github-connect-cancel', '取消', 'secondary'),
+      ]);
+    } else if (direction === 'local-empty-remote-has-data') {
+      body =
+        '<p>云端导出时间：' +
+        esc(githubTimeOrUnknown(remote && remote.exportedAt)) +
+        '。云端规模：' +
+        esc(githubSummaryLine(remoteSummary)) +
+        '。</p><p>当前浏览器还没有学习数据，建议先从 GitHub 恢复这份备份，避免用空记录覆盖云端。</p>';
+      buttons = actions([
+        ghBtn('github-connect-restore', '从 GitHub 恢复这份备份', 'primary'),
+        ghBtn('github-connect-upload-force', '仍用本地空状态覆盖云端', 'secondary githubDanger'),
+      ]);
+    } else if (direction === 'identical') {
+      body = '<p>本地与 GitHub 上的备份内容完全一致，无需覆盖或下载。</p>';
+      buttons = actions([
+        ghBtn('github-connect-save-only', '完成连接（保持现有进度）', 'primary'),
+        ghBtn('github-connect-cancel', '取消', 'secondary'),
+      ]);
+    } else {
+      const cmp = comparison || {};
+      const verdict =
+        '对比结论：' +
+        githubNewerLabel(cmp) +
+        '。' +
+        githubReasonsText(cmp.reasons);
+      body =
+        '<p>本地与 GitHub 上的备份内容不一致。请选择同步方向。不会默认上传覆盖云端。</p>' +
+        githubCompareRows(
+          localSummary,
+          remoteSummary || cmp.summaryRemote,
+          (cmp.localExportedAt || ''),
+          (remote && remote.exportedAt) || cmp.remoteExportedAt || '',
+        ) +
+        '<p class="githubCompareVerdict" id="githubConnectVerdict">' +
+        esc(verdict) +
+        '</p>';
+      buttons = actions([
+        ghBtn('github-connect-restore', '从 GitHub 恢复（用云端覆盖本地）', 'primary'),
+        ghBtn('github-connect-upload-force', '用本地进度覆盖 GitHub', 'secondary githubDanger'),
+        ghBtn('github-connect-cancel', '取消', 'secondary'),
+      ]);
+    }
+    return (
+      '<section id="githubConnectChoice" class="githubChoice" role="region" aria-label="选择连接同步方向">' +
+      '<h4>选择同步方向</h4>' +
+      warning +
+      body +
+      buttons +
+      '</section>'
+    );
+  }
+  async function githubConnectUpload(force) {
+    if (githubBusy) return;
+    const pending = pendingGithubConnection;
+    if (!pending) return;
+    if (!BS) {
+      githubMessage('备份同步模块尚未加载，请刷新页面后重试。', 'error');
+      return;
+    }
+    const remote = pending.remoteInfo;
+    if (force && remote && remote.exists) {
+      const localSum = githubSummarize(githubLocalState());
+      const remoteSum = remote.summary || githubSummarize(remote.envelope && remote.envelope.state);
+      const lead =
+        pending.classification && pending.classification.direction === 'local-empty-remote-has-data'
+          ? '当前浏览器还没有学习数据，仍要覆盖 GitHub 上的备份吗？\n'
+          : '确定用本地进度覆盖 GitHub 上的备份吗？\n';
+      const message =
+        lead +
+        '云端导出时间：' +
+        githubTimeOrUnknown(remote.exportedAt) +
+        '\n本地规模：' +
+        githubSummaryLine(localSum) +
+        '\n云端规模：' +
+        githubSummaryLine(remoteSum) +
+        '\n覆盖后云端原内容只能通过历史记录找回。';
+      if (!window.confirm(message)) return;
+    }
+    githubSetBusy(true);
+    githubMessage('正在上传到 GitHub…');
+    try {
+      const sha = remote && remote.exists ? remote.sha : '';
+      const put = await githubPutRemote(
+        { owner: pending.owner, repo: pending.repo, path: pending.path, token: pending.token },
+        sha,
+      );
+      const now = new Date().toISOString();
+      const cfg = {
+        owner: pending.owner,
+        repo: pending.repo,
+        path: pending.path,
+        token: pending.token,
+        lastAt: now,
+      };
+      const saved = saveGithubConfig(cfg);
+      const prev = githubSyncState(cfg);
+      saveGithubSyncState({
+        ...prev,
+        scope: githubScope(cfg),
+        baselineFingerprint: put.fp,
+        lastExportedAt: put.exportedAt || now,
+        lastAt: now,
+        lastSha: put.sha || sha || '',
+      });
+      markBackupDone();
+      pendingGithubConnection = null;
+      githubRestoreCandidate = null;
+      githubUploadCandidate = null;
+      render(true);
+      githubMessage(
+        saved
+          ? '已连接 GitHub 并上传当前学习记录。'
+          : '已上传当前学习记录，但当前浏览器无法保存连接设置，刷新后需要重新输入令牌。',
+        saved ? 'ok' : '',
+      );
+      githubPendingFocus = saved ? '[data-do="github-backup"]' : '';
+    } catch (error) {
+      githubMessage(
+        error && error.message ? error.message : '上传到 GitHub 失败，请稍后重试。',
+        'error',
+      );
+    } finally {
+      githubSetBusy(false);
+    }
+  }
+  function githubConnectRestore() {
+    if (githubBusy) return;
+    const pending = pendingGithubConnection;
+    if (!pending || !pending.remoteInfo) return;
+    const direction = pending.classification ? pending.classification.direction : '';
+    const cfgLike = { owner: pending.owner, repo: pending.repo, path: pending.path, token: pending.token };
+    if (direction === 'local-empty-remote-has-data') {
+      githubSetBusy(true);
+      githubMessage('正在从 GitHub 恢复学习记录…');
+      try {
+        githubApplyRestore(pending.remoteInfo, cfgLike, true);
+      } catch (error) {
+        githubMessage(
+          error && error.message ? error.message : '从 GitHub 恢复失败，请稍后重试。当前学习记录没有变化。',
+          'error',
+        );
+      } finally {
+        githubSetBusy(false);
+      }
+      return;
+    }
+    const localState = githubLocalState();
+    const comparison = pending.comparison || githubCompareLocalRemote(localState, pending.remoteInfo, cfgLike);
+    githubRestoreCandidate = {
+      remoteInfo: pending.remoteInfo,
+      comparison,
+      fromConnect: true,
+    };
+    render(true);
+  }
+  function githubConnectSaveOnly() {
+    if (githubBusy) return;
+    const pending = pendingGithubConnection;
+    if (!pending || !pending.remoteInfo) return;
+    const remote = pending.remoteInfo;
+    githubSetBusy(true);
+    try {
+      const now = new Date().toISOString();
+      const lastAt = githubValidTime(remote.exportedAt) ? remote.exportedAt : now;
+      const cfg = {
+        owner: pending.owner,
+        repo: pending.repo,
+        path: pending.path,
+        token: pending.token,
+        lastAt,
+      };
+      const saved = saveGithubConfig(cfg);
+      if (!saved) {
+        githubMessage('无法在当前浏览器保存 GitHub 连接设置，请检查存储权限后再试。', 'error');
+        return;
+      }
+      const prev = githubSyncState(cfg);
+      saveGithubSyncState({
+        ...prev,
+        scope: githubScope(cfg),
+        baselineFingerprint: remote.fingerprint,
+        lastExportedAt: githubValidTime(remote.exportedAt) ? remote.exportedAt : lastAt,
+        lastAt,
+        lastSha: remote.sha || '',
+      });
+      markBackupDone();
+      pendingGithubConnection = null;
+      githubUploadCandidate = null;
+      githubRestoreCandidate = null;
+      render(true);
+      githubMessage('已连接 GitHub，本地与云端内容一致。', 'ok');
+      githubPendingFocus = '[data-do="github-backup"]';
+    } finally {
+      githubSetBusy(false);
+    }
+  }
+  function githubCancelConnect() {
+    if (githubBusy) return;
+    pendingGithubConnection = null;
+    githubRestoreCandidate = null;
+    githubMessage('已取消，连接设置未更改。', '');
+    render(true);
+  }
+  function githubApplyRestore(remoteInfo, cfg, fromConnect) {
+    if (!BS) {
+      githubMessage('备份同步模块尚未加载，请刷新页面后重试。', 'error');
+      return false;
+    }
+    if (!remoteInfo || !remoteInfo.envelope) {
+      githubMessage('GitHub 上的备份内容无法读取，请稍后重试。', 'error');
+      return false;
+    }
+    if (typeof Study.importBackup !== 'function') {
+      githubMessage('当前版本暂不支持恢复学习记录，请刷新页面后再试。当前学习记录没有变化。', 'error');
+      return false;
+    }
+    const text = typeof remoteInfo.text === 'string' ? remoteInfo.text : JSON.stringify(remoteInfo.envelope);
+    let result;
+    try {
+      result = Study.importBackup(text);
+    } catch (error) {
+      result = { ok: false, error: '备份数据无法读取' };
+    }
+    if (!result || !result.ok) {
+      githubMessage(
+        '无法恢复 GitHub 上的备份：' +
+          ((result && result.error) || '文件内容无法读取') +
+          '。当前学习记录没有变化。',
+        'error',
+      );
+      return false;
+    }
+    const restoredState = githubLocalState();
+    const restoredFp = githubFingerprint(restoredState);
+    const restoredSummary = githubSummarize(restoredState);
+    const now = new Date().toISOString();
+    const remoteAt = githubValidTime(remoteInfo.exportedAt) ? remoteInfo.exportedAt : '';
+    const cfgSaved = {
+      owner: cfg.owner,
+      repo: cfg.repo,
+      path: cfg.path,
+      token: cfg.token,
+      lastAt: remoteAt || (githubValidTime(cfg.lastAt) ? cfg.lastAt : now),
+    };
+    const saved = saveGithubConfig(cfgSaved);
+    saveGithubSyncState({
+      scope: githubScope(cfgSaved),
+      baselineFingerprint: restoredFp,
+      lastExportedAt: remoteAt || now,
+      lastAt: remoteAt || now,
+      lastSha: remoteInfo.sha || '',
+      lastRestoreAt: now,
+      lastRestoreExportedAt: remoteAt,
+      lastRestoreSummary: restoredSummary || null,
+    });
+    markBackupDone();
+    githubRestoreCandidate = null;
+    githubUploadCandidate = null;
+    if (fromConnect) pendingGithubConnection = null;
+    render(true);
+    backupMessage(
+      '已恢复备份中的学习记录，并保存到当前浏览器。',
+      'ok',
+    );
+    const matchesRemote = restoredFp === remoteInfo.fingerprint;
+    githubMessage(
+      saved
+        ? matchesRemote
+          ? '已从 GitHub 恢复学习记录。本地与当前读取的云端备份一致；未改动云端文件。'
+          : '已从 GitHub 恢复学习记录（已按规则清理异常字段），本地内容与当前读取的云端原文件略有差异；未改动云端文件。'
+        : '已从 GitHub 恢复学习记录，但当前浏览器无法保存连接设置。本地与当前读取的云端备份一致；未改动云端文件。',
+      'ok',
+    );
+    githubPendingFocus = '[data-do="github-backup"]';
+    return true;
   }
   async function githubRestoreBackup() {
     if (githubBusy) return;
@@ -996,51 +1650,23 @@ function markBackupDone() {
       githubMessage('请先连接 GitHub 私有仓库。', 'error');
       return;
     }
+    if (!BS) {
+      githubMessage('备份同步模块尚未加载，请刷新页面后重试。', 'error');
+      return;
+    }
     githubSetBusy(true);
     githubMessage('正在从 GitHub 读取备份…');
+    githubRestoreCandidate = null;
+    githubUploadCandidate = null;
     try {
-      const text = await githubReadBackup(cfg);
-      const checked = validateBackupText(text);
-      if (checked.error) throw new Error('GitHub 上的备份无法恢复：' + checked.error);
-      if (
-        hasLearningData() &&
-        !window.confirm(
-          '确定用 GitHub 上的这份备份覆盖当前的学习记录吗？\n已学词句、收藏、复习安排和装扮都会被替换，且无法撤销。',
-        )
-      ) {
-        githubMessage('已取消从 GitHub 恢复，当前学习记录保持不变。');
-        return;
-      }
-      let result;
-      try {
-        result = Study.importBackup(checked.text);
-      } catch (error) {
-        result = { ok: false, error: '备份数据无法读取' };
-      }
-      if (!result || !result.ok) {
-        githubMessage(
-          '无法恢复 GitHub 上的备份：' +
-            ((result && result.error) || '文件内容无法读取') +
-            '。当前学习记录没有变化。',
-          'error',
-        );
-        return;
-      }
+      const remote = await githubReadRemote(cfg, { action: '恢复' });
+      if (!remote.exists)
+        throw new Error('GitHub 备份仓库中还没有找到备份文件，请先点“备份到 GitHub”。');
+      const localState = githubLocalState();
+      const comparison = githubCompareLocalRemote(localState, remote, cfg);
+      githubRestoreCandidate = { remoteInfo: remote, comparison, fromConnect: false };
+      githubMessage('');
       render(true);
-      backupMessage(
-        result.persistent
-          ? '已恢复备份中的学习记录，并保存到当前浏览器。'
-          : '已恢复备份中的学习记录，但当前浏览器无法持久保存，关闭页面后会丢失。',
-        result.persistent ? 'ok' : '',
-      );
-      githubMessage(
-        result.persistent
-          ? '已从 GitHub 恢复学习记录。'
-          : '已从 GitHub 恢复学习记录，但当前浏览器无法持久保存。',
-        result.persistent ? 'ok' : '',
-      );
-      const target = $('[data-do="github-restore"]');
-      if (target) target.focus({ preventScroll: true });
     } catch (error) {
       githubMessage(
         error && error.message ? error.message : '从 GitHub 恢复失败，请稍后重试。当前学习记录没有变化。',
@@ -1050,23 +1676,273 @@ function markBackupDone() {
       githubSetBusy(false);
     }
   }
+  async function githubRestoreConfirmYes() {
+    if (githubBusy) return;
+    const candidate = githubRestoreCandidate;
+    if (!candidate) return;
+    let cfg = null;
+    let fromConnect = candidate.fromConnect === true;
+    if (fromConnect) {
+      const pending = pendingGithubConnection;
+      if (!pending) {
+        githubRestoreCandidate = null;
+        render(true);
+        return;
+      }
+      cfg = { owner: pending.owner, repo: pending.repo, path: pending.path, token: pending.token };
+    } else {
+      cfg = githubConfig();
+      if (!cfg) {
+        githubMessage('请先连接 GitHub 私有仓库。', 'error');
+        githubRestoreCandidate = null;
+        render(true);
+        return;
+      }
+    }
+    githubSetBusy(true);
+    githubMessage('正在从 GitHub 恢复学习记录…');
+    try {
+      githubApplyRestore(candidate.remoteInfo, cfg, fromConnect);
+    } catch (error) {
+      githubMessage(
+        error && error.message ? error.message : '从 GitHub 恢复失败，请稍后重试。当前学习记录没有变化。',
+        'error',
+      );
+    } finally {
+      githubSetBusy(false);
+    }
+  }
+  function githubCancelRestore() {
+    if (githubBusy) return;
+    githubRestoreCandidate = null;
+    githubMessage('已取消从 GitHub 恢复，当前学习记录保持不变。', '');
+    render(true);
+  }
+  function githubCandidateCfg() {
+    const candidate = githubRestoreCandidate;
+    if (!candidate) return null;
+    if (candidate.fromConnect) {
+      const pending = pendingGithubConnection;
+      return pending ? { owner: pending.owner, repo: pending.repo, path: pending.path, token: pending.token } : null;
+    }
+    return githubConfig();
+  }
+  function githubRestoreConfirm() {
+    const candidate = githubRestoreCandidate;
+    if (!candidate || !candidate.remoteInfo || !candidate.remoteInfo.envelope) return '';
+    const cfgLike = githubCandidateCfg();
+    if (!cfgLike) return '';
+    const remote = candidate.remoteInfo;
+    const localState = githubLocalState();
+    const localSum = githubSummarize(localState) || {};
+    const remoteSum = remote.summary || githubSummarize(remote.envelope.state) || {};
+    const comparison = githubCompareLocalRemote(localState, remote, cfgLike) || candidate.comparison || {};
+    const reasons = githubReasonsText(comparison.reasons);
+    const addendum = githubCompareAddendum(comparison, localState, cfgLike);
+    return (
+      '<section id="githubRestoreConfirm" class="githubConfirm" role="region" aria-label="确认从 GitHub 恢复">' +
+      '<h4>确认从 GitHub 恢复（将覆盖本地学习记录）</h4>' +
+      '<p class="githubMeta">云端导出时间：' +
+      esc(githubTimeOrUnknown(remote.exportedAt)) +
+      '</p>' +
+      '<p class="githubMeta">云端规模：' +
+      esc(githubSummaryLine(remoteSum)) +
+      '</p>' +
+      '<p class="githubMeta">本地当前规模：' +
+      esc(githubSummaryLine(localSum)) +
+      '</p>' +
+      githubCompareRows(localSum, remoteSum, comparison.localExportedAt || '', remote.exportedAt || '') +
+      '<p class="githubCompareVerdict" id="githubCompareVerdict">' +
+      esc(reasons + addendum) +
+      '</p>' +
+      '<div class="githubConfirmActions">' +
+      ghBtn('github-restore-confirm-yes', '确认用云端备份覆盖本地', 'primary') +
+      ghBtn('github-restore-confirm-no', '取消恢复', 'secondary') +
+      '</div>' +
+      '</section>'
+    );
+  }
+  function githubUploadConfirm() {
+    const candidate = githubUploadCandidate;
+    if (!candidate || !candidate.remoteInfo) return '';
+    const cfg = githubConfig();
+    if (!cfg) return '';
+    const remote = candidate.remoteInfo;
+    const localState = githubLocalState();
+    const localSum = githubSummarize(localState) || (candidate.comparison && candidate.comparison.summaryLocal) || {};
+    const remoteSum = remote.summary || (candidate.comparison && candidate.comparison.summaryRemote) || {};
+    const sync = githubSyncState(cfg);
+    const localBaselineAt = sync.lastExportedAt || sync.lastAt || '';
+    const reason =
+      candidate.reasonKind === 'remote-newer'
+        ? '本地自上次同步后没有新变化，而 GitHub 上的备份与上次同步时不同。直接用本地覆盖可能丢失云端较新的内容，建议先「从 GitHub 恢复」。'
+        : '无法确认本地比 GitHub 上的备份更新（或云端在上次同步后也有变化）。为避免把较旧/回退的状态推回云端，请先确认。';
+    return (
+      '<section id="githubUploadConfirm" class="githubConfirm" role="region" aria-label="上传前确认">' +
+      '<h4>上传前确认：本地与 GitHub 备份不一致</h4>' +
+      '<p class="githubMeta">本地同步基准时间：' +
+      esc(githubTimeOrUnknown(localBaselineAt)) +
+      '</p>' +
+      '<p class="githubMeta">云端导出时间：' +
+      esc(githubTimeOrUnknown(remote.exportedAt)) +
+      '</p>' +
+      githubCompareRows(localSum, remoteSum, localBaselineAt, remote.exportedAt || '') +
+      '<p class="githubCompareVerdict" id="githubUploadVerdict">' +
+      esc(reason + githubReasonsText(candidate.comparison && candidate.comparison.reasons)) +
+      '</p>' +
+      '<div class="githubConfirmActions">' +
+      ghBtn('github-upload-cancel', '取消上传', 'primary') +
+      ghBtn('github-upload-force-yes', '确认仍用本地覆盖 GitHub', 'secondary githubDanger') +
+      '</div>' +
+      '</section>'
+    );
+  }
+  async function githubBackupNow() {
+    if (githubBusy) return;
+    const cfg = githubConfig();
+    if (!cfg) {
+      githubMessage('请先连接 GitHub 私有仓库。', 'error');
+      return;
+    }
+    if (!BS) {
+      githubMessage('备份同步模块尚未加载，请刷新页面后重试。', 'error');
+      return;
+    }
+    githubSetBusy(true);
+    githubMessage('正在备份到 GitHub…');
+    githubUploadCandidate = null;
+    githubRestoreCandidate = null;
+    try {
+      const remote = await githubReadRemote(cfg, { forUpload: true });
+      const localState = githubLocalState();
+      if (!localState) throw new Error('无法读取本地学习记录，请刷新页面后重试。');
+      const localFp = BS.fingerprint(localState);
+      const sync = githubSyncState(cfg);
+      if (!remote.exists) {
+        await githubCommitUpload(cfg, '', true);
+        return;
+      }
+      if (remote.fingerprint === localFp) {
+        saveGithubSyncState({
+          ...sync,
+          scope: githubScope(cfg),
+          baselineFingerprint: localFp,
+          lastExportedAt: remote.exportedAt || sync.lastExportedAt || sync.lastAt || '',
+          lastSha: remote.sha || sync.lastSha || '',
+        });
+        render(true);
+        githubMessage('本地与 GitHub 上的备份内容一致，无需重复上传。', 'ok');
+        return;
+      }
+      const baseline = sync.baselineFingerprint;
+      const localUnchanged = baseline !== null && localFp === baseline;
+      const remoteUnchanged = baseline !== null && remote.fingerprint === baseline;
+      if (baseline !== null && remoteUnchanged && !localUnchanged) {
+        await githubCommitUpload(cfg, remote.sha, false);
+        return;
+      }
+      const reasonKind =
+        baseline === null ? 'unknown-base' : localUnchanged ? 'remote-newer' : 'both-changed';
+      const comparison = BS.compareStates(localState, remote.envelope.state, {
+        localIsBaseline: localUnchanged,
+        localExportedAt: sync.lastExportedAt || sync.lastAt || '',
+        remoteExportedAt: remote.exportedAt || '',
+      });
+      githubUploadCandidate = { remoteInfo: remote, reasonKind, comparison };
+      githubMessage('');
+      render(true);
+    } catch (error) {
+      githubMessage(
+        error && error.message ? error.message : 'GitHub 备份失败，请稍后重试。当前学习记录没有变化。',
+        'error',
+      );
+    } finally {
+      githubSetBusy(false);
+    }
+  }
+  async function githubCommitUpload(cfg, sha, initial) {
+    const put = await githubPutRemote(cfg, sha);
+    const now = new Date().toISOString();
+    const prev = githubSyncState(cfg);
+    const saved = saveGithubConfig({ ...cfg, lastAt: now });
+    saveGithubSyncState({
+      ...prev,
+      scope: githubScope(cfg),
+      baselineFingerprint: put.fp,
+      lastExportedAt: put.exportedAt || now,
+      lastAt: now,
+      lastSha: put.sha || sha || '',
+    });
+    markBackupDone();
+    githubUploadCandidate = null;
+    githubRestoreCandidate = null;
+    render(true);
+    const label = formatBackupTime(now);
+    githubMessage(
+      saved
+        ? '已备份到 GitHub（' + label + '）。' + (initial ? '本地与云端一致。' : '')
+        : '已备份到 GitHub，但当前浏览器无法保存连接设置。',
+      saved ? 'ok' : '',
+    );
+    githubPendingFocus = '[data-do="github-backup"]';
+  }
+  async function githubUploadForceYes() {
+    if (githubBusy) return;
+    const candidate = githubUploadCandidate;
+    const cfg = githubConfig();
+    if (!cfg || !candidate || !candidate.remoteInfo) return;
+    if (!BS) {
+      githubMessage('备份同步模块尚未加载，请刷新页面后重试。', 'error');
+      return;
+    }
+    githubSetBusy(true);
+    githubMessage('正在上传到 GitHub…');
+    try {
+      const latest = await githubReadRemote(cfg, { forUpload: true });
+      if (!latest.exists || latest.sha !== candidate.remoteInfo.sha)
+        throw new Error(GITHUB_CONFLICT_MESSAGE);
+      await githubCommitUpload(cfg, latest.sha, false);
+    } catch (error) {
+      githubMessage(
+        error && error.message ? error.message : '上传到 GitHub 失败，请稍后重试。',
+        'error',
+      );
+    } finally {
+      githubSetBusy(false);
+    }
+  }
+  function githubCancelUpload() {
+    if (githubBusy) return;
+    githubUploadCandidate = null;
+    githubMessage('已取消上传，GitHub 上的备份未改动。', '');
+    render(true);
+  }
   function githubDisconnect() {
     if (githubBusy) return;
     if (
       !window.confirm(
-        '断开 GitHub 备份并清除当前浏览器保存的令牌吗？\n仓库中已有的备份不会被删除。',
+        '确定断开 GitHub 备份并清除当前浏览器保存的令牌吗？\n远端仓库中的备份不会被删除。注意：断开只会移除本机保存的令牌，不会吊销 GitHub 上的令牌本身；如需令牌失效，请在 GitHub 的 Fine-grained tokens 设置中撤销（Revoke）。',
       )
     )
       return;
+    const cfg = githubConfig();
+    const scope = cfg ? githubScope(cfg) : null;
     let removed = true;
     try {
       localStorage.removeItem(GITHUB_CFG_KEY);
     } catch (error) {
       removed = false;
     }
+    try {
+      const raw = JSON.parse(localStorage.getItem(GITHUB_SYNC_KEY) || 'null');
+      if (raw && raw.scope === scope) localStorage.removeItem(GITHUB_SYNC_KEY);
+    } catch (error) {}
+    pendingGithubConnection = null;
+    githubRestoreCandidate = null;
+    githubUploadCandidate = null;
     githubMessage(
       removed
-        ? '已断开 GitHub，并清除当前浏览器中的令牌；仓库里的备份仍然保留。'
+        ? '已断开 GitHub，并清除当前浏览器中的令牌；仓库里的备份仍然保留。GitHub 上的令牌未吊销。'
         : '无法清除当前浏览器中的令牌，请检查浏览器存储权限。',
       removed ? '' : 'error',
     );
@@ -1076,40 +1952,97 @@ function markBackupDone() {
   }
   function githubSetup(cfg) {
     const fields = githubDefaultFields(cfg);
-    return `<details class="githubSetup"><summary>${cfg ? '更换仓库或令牌' : '连接 GitHub 私有仓库'}</summary>
-      <div class="githubForm">
-        <p class="githubNote">备份只包含学习进度，不含账号、密码或设备信息。建议使用专用私有仓库；令牌只保存在当前浏览器，直接发送到 api.github.com，不写入学习备份。</p>
-        <ol class="githubSteps">
-          <li>打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub 新建 Fine-grained token</a>（手机也可在浏览器登录 GitHub）。</li>
-          <li>Repository access 选 <strong>Only select repositories</strong>，只勾选你的私有备份仓库（默认是 ${esc(fields.repo)}）。</li>
-          <li>Repository permissions 中把 <strong>Contents</strong> 设为 <strong>Read and write</strong>，其他权限保持 No access。</li>
-          <li>生成并复制令牌，粘贴到下面。令牌通常只显示一次。</li>
-        </ol>
-        <label for="githubRepo">备份仓库（owner/repo）</label>
-        <input id="githubRepo" type="text" value="${esc(fields.repo)}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
-        <label for="githubToken">Fine-grained token</label>
-        <input id="githubToken" type="password" value="" placeholder="${cfg ? '输入新令牌以更新连接' : '粘贴 Fine-grained token'}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
-        <label for="githubPath">仓库内文件路径</label>
-        <input id="githubPath" type="text" value="${esc(fields.path)}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
-        <div class="githubFormActions">
-          ${btn(cfg ? 'github-save' : 'github-connect', ico('upload', 18) + (cfg ? '更新连接并上传' : '连接并上传当前进度'), 'primary')}
-        </div>
-        ${cfg ? '<div class="githubDisconnect">' + btn('github-disconnect', '断开 GitHub 并清除本机令牌', 'textBtn') + '</div>' : ''}
-      </div>
-    </details>`;
+    const pending = pendingGithubConnection;
+    const open = !!pending || !!(githubRestoreCandidate && githubRestoreCandidate.fromConnect);
+    const placeholder = cfg
+      ? '留空则沿用当前令牌'
+      : pending
+        ? '留空沿用刚才输入的令牌'
+        : '粘贴 Fine-grained token';
+    return '<details class="githubSetup"' + (open ? ' open' : '') + '><summary>' + (cfg ? '更换仓库或令牌' : '连接 GitHub 私有仓库') + '</summary>' +
+      '<div class="githubForm">' +
+      '<p class="githubNote">备份只包含学习进度，不含账号、密码或设备信息。建议使用专用私有仓库；令牌只保存在当前浏览器，直接发送到 api.github.com，不写入学习备份。</p>' +
+      '<ol class="githubSteps">' +
+      '<li>打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub 新建 Fine-grained token</a>（手机也可在浏览器登录 GitHub）。</li>' +
+      '<li>Repository access 选 <strong>Only select repositories</strong>，只勾选你的私有备份仓库（默认是 ' + esc(fields.repo) + '）。</li>' +
+      '<li>Repository permissions 中把 <strong>Contents</strong> 设为 <strong>Read and write</strong>，其他权限保持 No access。</li>' +
+      '<li>生成并复制令牌，粘贴到下面。令牌通常只显示一次。</li>' +
+      '</ol>' +
+      '<label for="githubRepo">备份仓库（owner/repo）</label>' +
+      '<input id="githubRepo" type="text" value="' + esc(fields.repo) + '" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">' +
+      '<label for="githubToken">Fine-grained token</label>' +
+      '<input id="githubToken" type="password" value="" placeholder="' + esc(placeholder) + '" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">' +
+      '<label for="githubPath">仓库内文件路径</label>' +
+      '<input id="githubPath" type="text" value="' + esc(fields.path) + '" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">' +
+      '<div class="githubFormActions">' +
+      ghBtn(
+        'github-check-connection',
+        ico('upload', 18) + (cfg ? '检查连接并更新设置' : '检查连接并选择同步方向'),
+        'primary',
+      ) +
+      '</div>' +
+      (cfg ? '<div class="githubDisconnect">' + ghBtn('github-disconnect', '断开 GitHub 并清除本机令牌', 'textBtn') + '</div>' : '') +
+      '</div></details>';
   }
   function githubPanel() {
     const cfg = githubConfig();
     const notice = githubNotice
-      ? `<p id="githubStatus" class="backupStatus${githubNotice.kind ? ' ' + githubNotice.kind : ''}" role="status" aria-live="polite">${esc(githubNotice.text)}</p>`
+      ? '<p id="githubStatus" class="backupStatus' + (githubNotice.kind ? ' ' + githubNotice.kind : '') + '" role="status" aria-live="polite">' + esc(githubNotice.text) + '</p>'
       : '<p id="githubStatus" class="backupStatus" role="status" aria-live="polite"></p>';
-    return `<section class="githubBox" aria-labelledby="githubTitle">
-      <h3 id="githubTitle">GitHub 备份 <small>${cfg ? '已连接' : '可选'}</small></h3>
-      <p class="githubDesc">把学习记录保存到一个私有 GitHub 仓库；不包含账号、密码或设备信息，也不跨设备自动同步。</p>
-      ${cfg ? `<p class="githubWhere">已连接：<strong>${esc(cfg.owner + '/' + cfg.repo)}</strong> · <code>${esc(cfg.path)}</code></p><p class="githubMeta" id="githubLast">上次 GitHub 备份：${cfg.lastAt ? formatBackupTime(cfg.lastAt) : '尚未备份'}</p><div class="backupActions" role="group" aria-label="GitHub 备份与恢复">${btn('github-backup', ico('upload', 18) + '备份到 GitHub', 'secondary')}${btn('github-restore', ico('download', 18) + '从 GitHub 恢复', 'secondary')}</div>` : ''}
-      ${githubSetup(cfg)}
-      ${notice}
-    </section>`;
+    let connected = '';
+    if (cfg) {
+      const badge = githubSyncBadge(cfg);
+      const sync = badge.sync;
+      const token = githubTokenDisplay(cfg);
+      const lastLabel = githubValidTime(cfg.lastAt) && formatBackupTime(cfg.lastAt) ? formatBackupTime(cfg.lastAt) : '尚未备份';
+      const restoreInfo = sync.lastRestoreAt
+        ? '<p class="githubMeta" id="githubRestoreInfo">上次从 GitHub 恢复：' +
+          esc(githubTimeOrUnknown(sync.lastRestoreAt)) +
+          '（恢复的是云端 ' +
+          esc(githubTimeOrUnknown(sync.lastRestoreExportedAt)) +
+          ' 的备份）</p>'
+        : '';
+      connected =
+        '<p class="githubWhere">已连接：<strong>' +
+        esc(cfg.owner + '/' + cfg.repo) +
+        '</strong> · <code>' +
+        esc(cfg.path) +
+        '</code></p>' +
+        '<p class="githubMeta" id="githubLast">上次 GitHub 备份：' +
+        esc(lastLabel) +
+        '</p>' +
+        '<p id="githubSyncState" class="githubSyncState ' +
+        badge.cls +
+        '">' +
+        esc(badge.text) +
+        '</p>' +
+        restoreInfo +
+        '<p class="githubMeta' +
+        (token.cls ? ' ' + token.cls : '') +
+        '" id="githubTokenExpiry">' +
+        esc(token.text) +
+        '</p>' +
+        '<div class="backupActions" role="group" aria-label="GitHub 备份与恢复">' +
+        ghBtn('github-backup', ico('upload', 18) + '备份到 GitHub', 'secondary') +
+        ghBtn('github-restore', ico('download', 18) + '从 GitHub 恢复', 'secondary') +
+        '</div>';
+    }
+    let sections = '';
+    if (pendingGithubConnection) sections += githubConnectChoice();
+    if (githubRestoreCandidate && githubCandidateCfg()) sections += githubRestoreConfirm();
+    if (cfg && githubUploadCandidate) sections += githubUploadConfirm();
+    return (
+      '<section class="githubBox" aria-labelledby="githubTitle">' +
+      '<h3 id="githubTitle">GitHub 备份 <small>' +
+      (cfg ? '已配置' : '可选') +
+      '</small></h3>' +
+      '<p class="githubDesc">把学习记录保存到一个私有 GitHub 仓库；不包含账号、密码或设备信息，也不跨设备自动同步。</p>' +
+      connected +
+      sections +
+      githubSetup(cfg) +
+      notice +
+      '</section>'
+    );
   }
   function backupMessage(text, kind = '') {
     const el = $('#backupStatus');
@@ -1369,6 +2302,12 @@ function markBackupDone() {
     }
     if (path !== lastRoute) {
       githubNotice = null;
+      if (path !== 'chart') {
+        pendingGithubConnection = null;
+        githubRestoreCandidate = null;
+        githubUploadCandidate = null;
+        githubTransientDirty = false;
+      }
       if (path !== 'cards/session') flashSession = null;
       if (wardrobeOpen()) {
         pendingSyncRender = false;
@@ -1528,10 +2467,37 @@ function markBackupDone() {
       case 'import-backup':
         $('#backupFile')?.click();
         break;
-      case 'github-connect':
-      case 'github-save':
-        githubSaveConnection();
+      case 'github-check-connection':
+        githubCheckConnection();
         break;
+      case 'github-connect-upload':
+        githubConnectUpload(false);
+        break;
+      case 'github-connect-upload-force':
+        githubConnectUpload(true);
+        break;
+      case 'github-connect-restore':
+        githubConnectRestore();
+        break;
+      case 'github-connect-save-only':
+        githubConnectSaveOnly();
+        break;
+      case 'github-connect-cancel':
+        githubCancelConnect();
+        break;
+      case 'github-restore-confirm-yes':
+        githubRestoreConfirmYes();
+        break;
+      case 'github-restore-confirm-no':
+        githubCancelRestore();
+        break;
+      case 'github-upload-force-yes':
+        githubUploadForceYes();
+        break;
+      case 'github-upload-cancel':
+        githubCancelUpload();
+        break;
+      case 'github-reminder-backup':
       case 'github-backup':
         githubBackupNow();
         break;
@@ -1742,8 +2708,21 @@ function markBackupDone() {
     syncPlayback();
     if (detail.error) toast(detail.error);
   });
-  window.addEventListener('storage', () => {
-    if (document.hidden || !Study.sync()) return;
+  window.addEventListener('storage', (e) => {
+    const key = e ? e.key : null;
+    const githubRelated = key === GITHUB_CFG_KEY || key === GITHUB_SYNC_KEY;
+    if (githubRelated || key === null || key === BACKUP_META_KEY) githubConfigDirty = true;
+    if (githubRelated || key === null) githubTransientDirty = true;
+    if (document.hidden || githubBusy) return;
+    const synced = Study.sync();
+    if (!synced && !githubConfigDirty) return;
+    if (githubTransientDirty) {
+      pendingGithubConnection = null;
+      githubRestoreCandidate = null;
+      githubUploadCandidate = null;
+      githubTransientDirty = false;
+    }
+    githubConfigDirty = false;
     if (wardrobeOpen()) pendingSyncRender = true;
     else render(true);
   });
@@ -1755,7 +2734,16 @@ function markBackupDone() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) Voice.stop();
     else {
-      const changed = Study.sync() || Study.today() !== currentDay;
+      const cfgChanged = githubConfigDirty;
+      const stale = githubTransientDirty;
+      githubConfigDirty = false;
+      githubTransientDirty = false;
+      if (stale) {
+        pendingGithubConnection = null;
+        githubRestoreCandidate = null;
+        githubUploadCandidate = null;
+      }
+      const changed = Study.sync() || cfgChanged || Study.today() !== currentDay;
       if (!changed) return;
       if (wardrobeOpen()) pendingSyncRender = true;
       else render(true);
