@@ -6,9 +6,13 @@
  *      自动降级为当前页面的内存状态，所有 API 仍可用；
  *      一旦存储恢复可写，下一次操作会把完整状态重新落盘。
  *
- * 课程分组：
- *  - 商务课程 id 取自 window.FOOD + window.SALES 的 id；未提供时默认 1..12。
- *  - 日常课程 id 取自 window.DAILY 的 id；未提供时默认 13..18。
+* 课程分组：
+ *  - 商务课程 id 取自 window.FOOD + window.SALES + window.REPORTING 的 id；
+ *    REPORTING 缺失或为空时行为与旧版一致（默认 1..12）。
+*  - 日常课程 id 取自 window.DAILY 的 id；未提供时默认 13..18。
+ *  - 汇报专项（REPORTING，如 19..24）不单独建组，统一归入商务组：
+ *    与 FOOD/SALES 共用 lessons.business、done、positions 等全部状态；
+ *    同一课号重复时商务优先，日常组再剔除已被商务占用的课号。
  *  - 两条线各自保存当前课（lessons.business / lessons.daily），
  *    跨天只在同组内向前推进；手动 choose 的当天不自动前移，刷新后仍保留。
  *
@@ -92,9 +96,11 @@
     return out;
   }
 
-  // 商务 / 日常课号由页面数据数组决定；数组未提供或没有合法 id 时使用默认区间。
+  // 商务（含汇报专项）/ 日常课号由页面数据数组决定；数组未提供或没有合法 id 时使用默认区间。
   function buildGroups() {
-    var business = uniqueSorted(collectIds(root.FOOD).concat(collectIds(root.SALES)));
+    var business = uniqueSorted(
+      collectIds(root.FOOD).concat(collectIds(root.SALES), collectIds(root.REPORTING))
+    );
     if (!business.length) business = rangeIds(1, 12);
     var daily = uniqueSorted(collectIds(root.DAILY));
     if (!daily.length) daily = rangeIds(13, 18);

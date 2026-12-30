@@ -1,15 +1,24 @@
 (() => {
   'use strict';
   const appName = document.title;
-  const VERSION = 'v1.3.0';
-  const business = [...FOOD, ...SALES];
+  const VERSION = 'v1.4.0';
+  const REPORTING = window.REPORTING || [];
+  const business = [...FOOD, ...SALES, ...REPORTING];
   const courses = [...business, ...DAILY];
   const catalog = new Map(courses.map((c) => [c.id, c]));
   const courseTrack = (c) => (DAILY.includes(c) ? 'daily' : 'business');
   const group = (track) => (track === 'daily' ? DAILY : business);
   const groupFor = (c) => group(courseTrack(c));
-  const labelFor = (c) => (courseTrack(c) === 'daily' ? '日常' : '商务');
+  const labelFor = (c) =>
+    courseTrack(c) === 'daily' ? '日常' : REPORTING.includes(c) ? '汇报' : '商务';
   const numberFor = (c) => pad(groupFor(c).indexOf(c) + 1);
+  // 仅用于课程切换 / 词句库（及情景对话列表）的浏览分组：汇报专项单独一枚筛选，
+  // 商务筛选只保留非汇报的核心商务课；进度与课号仍按 courseTrack / group 计算。
+  const browseGroup = (track) => {
+    if (track === 'daily') return DAILY;
+    if (track === 'reporting') return REPORTING;
+    return business.filter((c) => !REPORTING.includes(c));
+  };
   const current = () => catalog.get(Study.lesson());
   const cards = courses.flatMap((c) =>
     [...c.words, ...c.phrases].map((row, i) => {
@@ -69,6 +78,7 @@
     upload: 'M12 16V4m-4 4 4-4 4 4M4 20h16',
     cards:
       'M8 4h10a2 2 0 0 1 2 2v10M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9.5 16.5l2-5 2 5m-3.2-1.6h2.4',
+    mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3M8 21h8',
   };
   function ico(n, size = 22) {
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="i-${n}"><path d="${shapes[n]}"/></svg>`;
@@ -95,11 +105,12 @@
     transcript = false,
     answer = -1,
     revealed = false;
-  let browseTrack = courseTrack(current()),
+  let browseTrack = REPORTING.includes(current()) ? 'reporting' : courseTrack(current()),
     listReturn = 'home',
     favoriteReturn = 'book',
     reviewFirst = '';
   let flashSession = null;
+  let updatePromptPending = false;
   let currentDay = Study.today(),
     cacheState = '检查中',
     lastRoute = '',
@@ -150,7 +161,7 @@
     $('#bar').innerHTML =
       link(
         'home',
-        `${logo}<span>${appName}<small>Owen English Kitchen</small></span>`,
+        `${logo}<span>${appName}<small>Owen English Kitchen · ${VERSION}</small></span>`,
         'brand',
         `${appName}首页`,
       ) +
@@ -197,6 +208,7 @@
     else {
       panel.removeAttribute('open');
       flushPendingSync();
+      offerUpdate();
     }
   }
   function tracks(track, action = 'track') {
@@ -205,6 +217,14 @@
       ['daily', '日常学习', 'cup'],
     ];
     return `<div class="tracks" role="group" aria-label="学习板块">${items.map(([k, s, icon]) => btn(`${action}:${k}`, ico(icon, 18) + s, track === k ? 'selected' : '', '', track === k)).join('')}</div>`;
+  }
+  function browseTracks(track) {
+    const items = [
+      ['business', '商务学习', 'case'],
+      ['daily', '日常学习', 'cup'],
+      ['reporting', '汇报专项', 'mic'],
+    ];
+    return `<div class="tracks browseTracks" role="group" aria-label="学习板块">${items.map(([k, s, icon]) => btn(`browse:${k}`, ico(icon, 18) + s, track === k ? 'selected' : '', '', track === k)).join('')}</div>`;
   }
   function coach(pose, message) {
     return `<div class="coach">${owen(pose)}<span>${message}</span></div>`;
@@ -215,7 +235,7 @@
     filter = '全部';
   }
   function selectedList() {
-    return group(browseTrack);
+    return browseGroup(browseTrack);
   }
   function nextCourse(c) {
     const list = groupFor(c),
@@ -547,7 +567,7 @@
     const sub = picker ? `${cols.length} 个主题 · 选一课作为今日课程` : '先听对方怎么说，再练习回应。';
     return (
       heading(picker ? '切换课程' : '情景对话', sub, picker ? listReturn : '') +
-      tracks(browseTrack, 'browse') +
+      browseTracks(browseTrack) +
       `<div class="panel rows">${cols
         .map((c) => {
           const info = picker ? c.english : c.scene;
@@ -583,7 +603,7 @@
           : `${count('words')} 个词汇 · ${count('phrases')} 个实用句型`,
         favs ? favoriteReturn : '',
       ) +
-      (favs ? '' : tracks(browseTrack, 'browse')) +
+      (favs ? '' : browseTracks(browseTrack)) +
       `<div class="filters"><label>${ico('search', 19)}<input id="search" type="search" placeholder="搜索中英文词句" aria-label="搜索中英文词句" value="${esc(search)}"></label><select aria-label="按主题筛选" id="topic"><option value="0">全部主题</option>${cols.map((c) => `<option value="${c.id}" ${topic === c.id ? 'selected' : ''}>${c.title}</option>`).join('')}</select></div>
  <div class="types">${['全部', '词汇', '句型'].map((t) => btn('filter:' + t, t, filter === t ? 'selected' : '')).join('')}${link(favs ? 'book' : 'favorites', ico(favs ? 'book' : 'mark', 17) + (favs ? '词句库' : '收藏'), 'textBtn')}</div><div id="results">${results(favs)}</div>`
     );
@@ -593,7 +613,7 @@
     const needle = search.trim().toLowerCase();
     const found = cards.filter(
       (x) =>
-        (favs ? saved.includes(x.key) : courseTrack(x.c) === browseTrack) &&
+        (favs ? saved.includes(x.key) : browseGroup(browseTrack).includes(x.c)) &&
         (!topic || x.c.id === topic) &&
         (filter === '全部' || x.type === filter) &&
         x.text.includes(needle),
@@ -935,7 +955,7 @@
         !lastRoute.startsWith('detail/') &&
         !lastRoute.startsWith('practice/')
       )
-        browseTrack = courseTrack(current());
+        browseTrack = REPORTING.includes(current()) ? 'reporting' : courseTrack(current());
       if (page !== 'review') reviewFirst = '';
       if (page === 'detail' || page === 'practice') {
         parent = lastRoute;
@@ -1083,6 +1103,16 @@
         break;
       case 'close':
         closeWardrobe();
+        break;
+      case 'update-later': {
+        const dialog = $('#updateDialog');
+        if (!dialog) break;
+        if (typeof dialog.close === 'function') dialog.close();
+        else dialog.removeAttribute('open');
+        break;
+      }
+      case 'update-now':
+        window.location.reload();
         break;
       case 'pose':
       case 'outfit': {
@@ -1277,7 +1307,10 @@
     if (wardrobeOpen()) pendingSyncRender = true;
     else render(true);
   });
-  $('#wardrobe')?.addEventListener('close', flushPendingSync);
+  $('#wardrobe')?.addEventListener('close', () => {
+    flushPendingSync();
+    offerUpdate();
+  });
   window.addEventListener('hashchange', () => render());
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) Voice.stop();
@@ -1292,6 +1325,18 @@
     cacheState = t;
     if ($('#cache')) $('#cache').textContent = t;
   }
+  function offerUpdate() {
+    if (!updatePromptPending) return;
+    if ([...document.querySelectorAll('dialog[open]')].some((dialog) => dialog.id !== 'updateDialog')) return;
+    updatePromptPending = false;
+    const dialog = $('#updateDialog');
+    if (!dialog) return;
+    dialog.innerHTML = `<div class="topline"><h2 id="updateTitle">新版本已就绪</h2>${btn('update-later', '×', 'icon', '稍后更新')}</div><p id="updateDesc">你正在使用 ${VERSION}。新版已经下载到本机，刷新后即可切换。</p><p class="updateNote">刷新不会清除已保存的学习进度；未完成的临时练习需要重新开始。</p><div class="updateActions">${btn('update-later', '稍后再说', 'secondary')}${btn('update-now', '立即刷新', 'primary')}</div>`;
+    if (!dialog.hasAttribute('open')) {
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute('open', '');
+    }
+  }
   if (standalone) cacheMessage('已内嵌，可离线打开此文件');
   else if (location.protocol === 'file:' || !window.isSecureContext || !('serviceWorker' in navigator))
     cacheMessage('当前环境不支持网页缓存，请用 HTTPS 打开');
@@ -1301,7 +1346,8 @@
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController || updateNotified) return;
       updateNotified = true;
-      toast('新版本已缓存，重新打开或刷新页面即可使用。');
+      updatePromptPending = true;
+      offerUpdate();
     });
     navigator.serviceWorker
       .register('./sw.js', { updateViaCache: 'none' })
