@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const appName = document.title;
-  const VERSION = 'v1.2.0';
+  const VERSION = 'v1.3.0';
   const business = [...FOOD, ...SALES];
   const courses = [...business, ...DAILY];
   const catalog = new Map(courses.map((c) => [c.id, c]));
@@ -27,6 +27,10 @@
   const find = (key) => indexByKey.get(key);
   const byLesson = (id) => cards.filter((x) => x.c.id === id);
   const due = () => Study.due().filter((k) => indexByKey.has(k));
+  const FC = window.FLASHCARDS || null;
+  const flashList = FC ? FC.entries(courses, DAILY) : [];
+  const flashIndex = new Map(flashList.map((x) => [x.key, x]));
+  const flashCount = (track) => flashList.filter((x) => x.track === track).length;
   function taskPosition(c, t) {
     const len = [c.words.length + c.phrases.length, c.dialog.length, 1][t];
     return { len, idx: Math.min(len - 1, Study.position(c.id, t)) };
@@ -63,6 +67,8 @@
     shirt: 'M8 3a4 4 0 0 0 8 0l6 4-3 5-2-1v10H7V11l-2 1-3-5z',
     download: 'M12 3v12m-4-4 4 4 4-4M4 19h16',
     upload: 'M12 16V4m-4 4 4-4 4 4M4 20h16',
+    cards:
+      'M8 4h10a2 2 0 0 1 2 2v10M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM9.5 16.5l2-5 2 5m-3.2-1.6h2.4',
   };
   function ico(n, size = 22) {
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="i-${n}"><path d="${shapes[n]}"/></svg>`;
@@ -72,6 +78,7 @@
     ['home', '今日'],
     ['book', '词句库'],
     ['chat', '情景对话'],
+    ['cards', '单词卡'],
     ['review', '复习'],
     ['chart', '进度'],
   ];
@@ -92,6 +99,7 @@
     listReturn = 'home',
     favoriteReturn = 'book',
     reviewFirst = '';
+  let flashSession = null;
   let currentDay = Study.today(),
     cacheState = '检查中',
     lastRoute = '',
@@ -217,6 +225,285 @@
   function wave() {
     return `<div class="wave" aria-hidden="true">${[5, 9, 15, 8, 16, 24, 18, 8, 13, 6, 10, 16, 23, 31, 20, 26, 13, 8, 14, 22, 13, 9, 14, 21, 30, 24, 16, 22, 9, 14, 8, 17, 25, 19, 12, 7, 11, 17, 26, 19, 22, 13, 7, 12, 6, 10, 4].map((h) => `<b style="height:${h}px"></b>`).join('')}</div>`;
   }
+  function cardPlan() {
+    const track = courseTrack(current());
+    if (!FC)
+      return {
+        keys: [],
+        due: [],
+        fresh: [],
+        total: 0,
+        newUsed: 0,
+        newLimit: 10,
+        newRemaining: 0,
+        track,
+      };
+    return FC.plan(Study, courses, DAILY, {
+      track,
+      currentCourseId: current().id,
+      limit: FC.NEW_LIMIT || 10,
+    });
+  }
+  function announceFlash(text) {
+    const el = $('#flashStatus');
+    if (el) el.textContent = text;
+  }
+  function flashTag(key, s) {
+    const entry = flashIndex.get(key);
+    const c = entry ? catalog.get(entry.courseId) : null;
+    if (!c) return '单词卡';
+    const base = `${labelFor(c)}第 ${numberFor(c)} 课`;
+    if (s.mode === 'practice') return base + ' · 自由练习';
+    return base + ' · ' + (s.origins[key] === 'due' ? '待复习' : '新词');
+  }
+  function flashEntry() {
+    const p = cardPlan();
+    const ready = p.total > 0;
+    return `<section class="panel flashEntry" aria-labelledby="flashEntryTitle">
+  <div class="flashEntryMain"><span class="flashEmblem" aria-hidden="true">${ico('cards', 26)}</span><div><h2 id="flashEntryTitle">今日单词卡</h2><p>${ready ? '看英文先回想，再翻面确认' : '今日单词卡已完成，明天再来'}</p></div></div>
+  <div class="flashEntryMeta"><span><strong>${p.due.length}</strong> 张待复习</span><span><strong>${p.newRemaining}</strong> 个新词可学</span></div>
+  <div class="flashEntryActions">${ready ? btn('flash-start', '开始今日单词卡' + ico('arrow', 18), 'flashEntryStart') : link('cards', '查看今日单词卡', 'flashEntryStart')}${ready ? link('cards', '查看计划', 'flashEntryPlan') : ''}</div>
+</section>`;
+  }
+  function cardsLanding() {
+    const p = cardPlan();
+    const c = current();
+    const ready = p.total > 0;
+    const free = ['business', 'daily']
+      .map((track) => {
+        const n = flashCount(track);
+        return `<div class="flashFreeTrack"><span class="flashFreeIcon" aria-hidden="true">${ico(track === 'business' ? 'case' : 'cup', 22)}</span><div class="flashFreeText"><strong>${track === 'business' ? '商务' : '日常'}自由练习</strong><small>${n} 个单词</small></div>${btn('flash-practice:' + track, '开始练习', 'flashPracticeStart')}</div>`;
+      })
+      .join('');
+    return (
+      heading('单词卡', '看英文先回想，再翻面确认；会根据你的选择安排下次复习。', '') +
+      `<section class="panel flashPlan" aria-labelledby="flashPlanTitle">
+  <div class="flashPlanTop"><span class="flashEmblem" aria-hidden="true">${ico('cards', 28)}</span><div><h2 id="flashPlanTitle">今日单词卡</h2><p>${labelFor(c)}第 ${numberFor(c)} 课优先 · 先复习到期词，再学今日新词</p></div></div>
+  <div class="flashStats">
+    <div><strong>${p.due.length}</strong><small>待复习（张）</small></div>
+    <div><strong>${p.newRemaining}</strong><small>今日新词剩余</small></div>
+    <div><strong>${p.total}</strong><small>今日总数（张）</small></div>
+  </div>
+  <p class="flashNewNote">今日新词：上限 ${p.newLimit} 张 · 已用 ${p.newUsed} 张 · 剩余 ${p.newRemaining} 张。每天重新计算。</p>
+  ${
+    ready
+      ? btn('flash-start', '开始今日单词卡' + ico('arrow', 18), 'primary') +
+        '<p class="flashModeNote">今日卡按评级同步复习安排：忘记的卡片本轮末尾再练，模糊缩短间隔，认识按计划前进。</p>'
+      : `<div class="flashDoneNote" role="status"><strong>今日已完成</strong><p>今天的到期复习和 ${p.newLimit} 张新词卡都已完成，明天会自动安排新的新词。</p></div>${link('review', '去复习词句' + ico('arrow', 18), 'primary')}`
+  }
+</section>
+<section class="panel flashFree" aria-labelledby="flashFreeTitle">
+  <div class="sectionTitle"><h2 id="flashFreeTitle">自由练习</h2><span class="count">${flashCount('business') + flashCount('daily')} 个单词</span></div>
+  <p class="flashFreeLead">自由练习不改变复习安排：不计入今日新词，也不调整任何单词的复习时间；成绩只在本轮统计。</p>
+  <div class="flashFreeList">${free}</div>
+  <p class="flashFreeNote">自由练习不改变复习安排。</p>
+</section>`
+    );
+  }
+  function gradeButton(grade, label, hint) {
+    return btn('flash-grade:' + grade, `<strong>${label}</strong><small>${hint}</small>`, 'grade grade-' + grade);
+  }
+  function flashSummary() {
+    const s = flashSession;
+    const daily = s.mode === 'daily';
+    const p = daily ? cardPlan() : null;
+    const persistent = Study.stats().persistent;
+    const sync = daily
+      ? `<p class="flashSync">${ico('check', 18)}<span>已同步复习计划${s.newLearned ? `：今日新学 ${s.newLearned} 张` : ''}${persistent ? '' : '（当前浏览器无法持久保存，关闭后会丢失）'}。</span></p>`
+      : `<p class="flashSync flashSyncPractice">${ico('repeat', 18)}<span>自由练习不改变复习计划：今日新词计数与各词复习时间都保持不变。</span></p>`;
+    const actions = [
+      link('cards', '返回单词卡' + ico('arrow', 18), 'primary'),
+      daily && p && p.total > 0 ? btn('flash-start', `再来一组（今日还有 ${p.total} 张）`, 'secondary') : '',
+      !daily ? btn('flash-practice:' + s.track, '再来一组' + ico('repeat', 16), 'secondary') : '',
+      btn('flash-practice:business', `商务自由加练 · ${flashCount('business')} 词`, 'secondary'),
+      btn('flash-practice:daily', `日常自由加练 · ${flashCount('daily')} 词`, 'secondary'),
+    ]
+      .filter(Boolean)
+      .join('');
+    return `<section class="panel empty flashDone" tabindex="-1">
+  <div class="flashDoneIcon" aria-hidden="true">${ico('cards', 36)}</div>
+  <h2>本轮完成</h2>
+  <p class="flashDoneSub">${daily ? '已按你的评级安排下次复习。' : '这组自由练习已完成，成绩只在本轮统计。'}</p>
+  <div class="flashSummaryStats">
+    <div><strong>${s.roundSize}</strong><small>本轮张数</small></div>
+    <div><strong>${s.counts.again}</strong><small>忘记</small></div>
+    <div><strong>${s.counts.hard}</strong><small>模糊</small></div>
+    <div><strong>${s.counts.good}</strong><small>认识</small></div>
+  </div>
+  ${s.answered > s.roundSize ? `<p class="flashRepeats">忘记的卡片已放到本轮末尾重练，本轮共作答 ${s.answered} 次。</p>` : ''}
+  ${sync}
+  <div class="flashDoneActions">${actions}</div>
+  <p class="flashDoneNote">${daily ? '自由加练属于自由练习，不改变复习计划。' : '自由练习不改变复习安排；今日单词卡可在“单词卡”页查看。'}</p>
+</section>`;
+  }
+  function cardsSession() {
+    const s = flashSession;
+    if (!s) return cardsLanding();
+    const daily = s.mode === 'daily';
+    const title = daily ? '今日单词卡' : '自由练习';
+    const sub = daily
+      ? '先到期复习，再学今日新词；按评级安排下次复习。'
+      : '自由练习不改变复习安排，成绩只在本轮统计。';
+    const top = `<div class="heading">${btn('go:cards', ico('back'), 'icon', '返回单词卡')}<div><h1>${title}</h1><p>${sub}</p></div></div>`;
+    if (!s.queue.length || s.finished) return top + flashSummary();
+    const key = s.queue[0];
+    const remaining = s.queue.length;
+    const max = Math.max(1, s.answered + remaining);
+    const pct = Math.round((s.answered / max) * 100);
+    const entry = flashIndex.get(key);
+    const old = entry ? null : find(key);
+    const en = entry ? entry.en : old ? old.row[0] : '';
+    const zh = entry ? entry.zh : old ? old.row[1] : '';
+    const ex = entry ? entry.example : old ? old.row[2] : '';
+    const tr = entry ? entry.translation : old ? old.row[3] : '';
+    return (
+      top +
+      `<div class="track flashTrack" role="progressbar" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${s.answered}" aria-valuetext="已回答 ${s.answered} 张，剩余 ${remaining} 张" aria-label="单词卡进度"><div><span style="width:${pct}%"></span></div><b class="flashCounter" aria-hidden="true">已回答 ${s.answered} / 剩余 ${remaining}</b></div>` +
+      `<article class="flashCard${s.revealed ? ' revealed' : ''}" tabindex="-1" aria-labelledby="flashWord"${s.revealed ? ' aria-describedby="flashMeaning"' : ''}>
+  <div class="flashCardTop"><span class="flashTag">${esc(flashTag(key, s))}</span>${daily ? '' : '<span class="flashMode">不改变计划</span>'}</div>
+  <div class="flashFront">
+    <h2 id="flashWord" class="flashWord" lang="en">${esc(en)}</h2>
+    ${sound(en)}
+    ${s.revealed ? '' : `<p class="flashHint">先想一想，再翻面</p>${btn('flash-show', '显示答案', 'primary flashShow')}`}
+  </div>
+  ${
+    s.revealed
+      ? `<div class="flashBack">
+    <p class="flashMeaning" id="flashMeaning">${esc(zh)}</p>
+    <div class="flashExample">
+      <div class="flashExampleHead"><strong>例句</strong>${speak(ex, 'icon audio')}</div>
+      <p lang="en">${esc(ex)}</p>
+      <small>${esc(tr)}</small>
+    </div>
+    <div class="flashGradeHead"><strong>这次记得怎么样？</strong><small>选择后马上进入下一张</small></div>
+    <div class="flashGrades" role="group" aria-label="选择记忆程度">
+      ${gradeButton('again', '忘记', '本轮末尾再练')}
+      ${gradeButton('hard', '模糊', '缩短下次间隔')}
+      ${gradeButton('good', '认识', '按计划前进')}
+    </div>
+  </div>`
+      : ''
+  }
+</article>
+<p class="flashKeys">键盘：空格显示答案 · 1 忘记 · 2 模糊 · 3 认识（焦点不在按钮或输入框时）</p>`
+    );
+  }
+  function revealFlash() {
+    const s = flashSession;
+    if (!s || s.finished || s.revealed || !s.queue.length) return;
+    s.revealed = true;
+    render(true);
+    const card = $('.flashCard');
+    if (card) card.focus({ preventScroll: true });
+    const grades = $('.flashGrades');
+    if (grades && typeof grades.scrollIntoView === 'function') grades.scrollIntoView({ block: 'nearest' });
+    const entry = flashIndex.get(s.queue[0]);
+    const zh = entry ? entry.zh : oldRow(s.queue[0])[1];
+    announceFlash('已显示答案：' + zh + '。忘记按 1，模糊按 2，认识按 3。');
+  }
+  function oldRow(key) {
+    const old = find(key);
+    return old ? old.row : ['', '', '', ''];
+  }
+  function gradeFlash(grade) {
+    const s = flashSession;
+    if (!s || s.finished || !s.revealed || !s.queue.length || !FC) return;
+    if (!['again', 'hard', 'good'].includes(grade)) return;
+    const key = s.queue[0];
+    if (s.mode === 'daily') {
+      const result = FC.answer(Study, key, grade);
+      if (result && result.isNew) s.newLearned += 1;
+    }
+    s.counts[grade] += 1;
+    s.answered += 1;
+    Voice.stop();
+    s.queue = FC.advance(s.queue.slice(), key, grade);
+    s.revealed = false;
+    if (!s.queue.length) s.finished = true;
+    render(true);
+    const card = $('.flashCard');
+    if (card) {
+      card.focus({ preventScroll: true });
+      if (typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'nearest' });
+    } else {
+      const done = $('.flashDone');
+      if (done) done.focus({ preventScroll: true });
+    }
+    if (s.finished) {
+      announceFlash(
+        s.mode === 'daily'
+          ? `本轮完成，共 ${s.roundSize} 张，已同步复习计划。`
+          : `自由练习完成，共 ${s.roundSize} 张，不改变复习计划。`,
+      );
+    } else {
+      const next = flashIndex.get(s.queue[0]);
+      const lead =
+        grade === 'again'
+          ? '已忘记，本轮末尾再练。'
+          : grade === 'hard'
+            ? '模糊，已缩短下次间隔。'
+            : '认识，按计划前进。';
+      announceFlash(lead + '下一张：' + (next ? next.en : ''));
+    }
+  }
+  function startDaily() {
+    if (!FC) {
+      toast('单词卡暂不可用，请刷新页面后重试');
+      return;
+    }
+    const p = cardPlan();
+    if (!p.total) {
+      toast('今天的单词卡已完成');
+      go('cards');
+      return;
+    }
+    const origins = {};
+    p.due.forEach((k) => {
+      origins[k] = 'due';
+    });
+    p.fresh.forEach((k) => {
+      origins[k] = 'new';
+    });
+    flashSession = {
+      mode: 'daily',
+      track: p.track,
+      queue: p.keys.slice(),
+      origins,
+      roundSize: p.keys.length,
+      answered: 0,
+      revealed: false,
+      counts: { again: 0, hard: 0, good: 0 },
+      newLearned: 0,
+      finished: false,
+    };
+    announceFlash('');
+    go('cards/session');
+  }
+  function startPractice(track) {
+    if (!FC) {
+      toast('单词卡暂不可用，请刷新页面后重试');
+      return;
+    }
+    const keys = FC.practice(courses, DAILY, { track });
+    if (!keys || !keys.length) {
+      toast('暂时没有可练习的单词');
+      return;
+    }
+    flashSession = {
+      mode: 'practice',
+      track,
+      queue: keys.slice(),
+      origins: {},
+      roundSize: keys.length,
+      answered: 0,
+      revealed: false,
+      counts: { again: 0, hard: 0, good: 0 },
+      newLearned: 0,
+      finished: false,
+    };
+    announceFlash('');
+    go('cards/session');
+  }
   function home() {
     const c = current(),
       done = Study.done(c.id),
@@ -244,9 +531,9 @@
     <section class="hero cover-${courseTrack(c)}">
     <div class="eyebrow">今日课程<span></span>LESSON ${numberFor(c)}</div>
     <div class="coverTitle"><h1>${c.title}</h1><div lang="en">${c.english}</div></div>
-    <div class="begin">${action}<span>${ico('time', 16)} 约 6 分钟</span></div>
+    <div class="begin">${action}<span title="核心任务约 6 分钟；单词卡与自由练习可按自己的节奏继续">${ico('time', 16)} 核心任务约 6 分钟</span></div>
     ${btn('wardrobe', owen() + `<span class="dress">${ico('shirt', 16)}装扮</span>`, 'buddy', `更换${appName}的装扮与姿势`)}
-    </section>
+    </section>${flashEntry()}
  <div class="columns"><section><div class="sectionTitle"><h2>今日任务</h2><span class="count">${done.length} / 3 已完成</span></div>
  <div class="panel tasks">${titles.map((s, i) => link(`practice/${c.id}/${i}`, `<span class="tile t${i}">${ico(steps[i], 25)}</span><span class="desc"><strong>${s}</strong><small>${notes[i]}</small></span><span class="minutes">${done.includes(i) ? '<em>已完成</em>' : Study.position(c.id, i) ? '继续' : `${3 - i} 分钟`}</span>${ico(done.includes(i) ? 'check' : 'right', 19)}`, 'task')).join('')}</div></section>
  <section><div class="sectionTitle"><h2>每日一句</h2>${btn('rotate', ico('repeat', 16) + '换一句', 'textBtn')}</div>
@@ -624,11 +911,18 @@
   function render(keep = false) {
     const restore = keep ? captureFocus() : null;
     if (!keep) Voice.stop();
-    const path = route(),
-      [page, id, index] = path.split('/'),
-      c = catalog.get(+id),
+    let path = route();
+    if (path === 'cards/session' ? !flashSession : path.startsWith('cards/')) path = 'cards';
+    const [page, id, index] = path.split('/');
+    const c = catalog.get(+id),
       t = Number(index);
+    if (path !== route()) {
+      try {
+        history.replaceState(null, '', location.pathname + location.search + '#' + path);
+      } catch (error) {}
+    }
     if (path !== lastRoute) {
+      if (path !== 'cards/session') flashSession = null;
       if (wardrobeOpen()) {
         pendingSyncRender = false;
         closeWardrobe();
@@ -671,7 +965,10 @@
       tab = page === 'chat' ? 'chat' : 'home';
       body = list(page);
     } else if (page === 'review') body = review();
-    else if (page === 'chart') body = chart();
+    else if (page === 'cards') {
+      tab = 'cards';
+      body = path === 'cards/session' && flashSession ? cardsSession() : cardsLanding();
+    } else if (page === 'chart') body = chart();
     else if (
       ['finish', 'practice'].includes(page) &&
       c &&
@@ -911,6 +1208,43 @@
         toast(+value ? '下次复习：' + date : '已放到本轮末尾，再练一次');
         break;
       }
+      case 'flash-start':
+        startDaily();
+        break;
+      case 'flash-practice':
+        startPractice(value);
+        break;
+      case 'flash-show':
+        revealFlash();
+        break;
+      case 'flash-grade':
+        gradeFlash(value);
+        break;
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (route() !== 'cards/session' || !flashSession || flashSession.finished) return;
+    if (wardrobeOpen() || document.querySelector('dialog[open]')) return;
+    const el = e.target;
+    if (
+      el &&
+      typeof el.closest === 'function' &&
+      el.closest('input,textarea,select,button,a,summary,option,[contenteditable="true"],[role="button"]')
+    )
+      return;
+    if (el && el.isContentEditable) return;
+    if (!flashSession.revealed) {
+      if (e.key === ' ' || e.key === 'Spacebar' || e.code === 'Space' || e.key === 'Enter') {
+        e.preventDefault();
+        revealFlash();
+      }
+      return;
+    }
+    const grades = { '1': 'again', '2': 'hard', '3': 'good' };
+    if (grades[e.key]) {
+      e.preventDefault();
+      gradeFlash(grades[e.key]);
     }
   });
   function updateResults() {

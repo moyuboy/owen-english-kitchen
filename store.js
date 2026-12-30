@@ -19,6 +19,8 @@
  *  - 词句键格式：课号-w序号 或 课号-p序号，如 1-w0、13-p2、18-w4。
  *  - 复习队列按入队顺序排序；learn 首次入队，rate(key,false) 移到队尾。
  *  - rate(key,true) 的间隔依次为 1、3、7、14、30 天，此后每次 30 天。
+ *  - 单词卡评分 reviewCard(key, grade) 与 rate 相互独立：grade 为 again / hard / good；
+ *    只有尚未进入 items 的词首次通过卡片引入时才计入 cardNew 当日新词计数。
  *  - 公仔装扮姿势保存在 look { outfit: 0..5, pose: 0..4 }，默认 { outfit: 0, pose: 1 }。
  *  - 备份：exportBackup / importBackup 只包含学习状态本身，不含任何浏览器或个人信息；
  *    importBackup 只恢复清理后的合法学习状态，不记录学习日，失败时不改内存状态、不写存储。
@@ -212,10 +214,11 @@
       stars: [],         // 收藏键，按收藏顺序
       items: {},         // { 词句键: { due, stage, seq } }
       seq: 0,            // 复习队列递增序号
-      reviews: 0,        // 累计复习次数
-      look: freshLook()  // 公仔装扮与姿势
-    };
-  }
+     reviews: 0,        // 累计复习次数
+      look: freshLook(), // 公仔装扮与姿势
+      cardNew: { day: '', count: 0 } // 当日通过单词卡首次引入的新词计数
+   };
+ }
 
   function taskIndexOf(list, task) {
     return list ? list.indexOf(task) : -1;
@@ -348,13 +351,20 @@
     var reviews = toInteger(raw.reviews);
     if (reviews !== null && reviews > 0) s.reviews = reviews;
 
-    if (isPlainObject(raw.look)) {
-      if (validOutfit(raw.look.outfit)) s.look.outfit = raw.look.outfit;
-      if (validPose(raw.look.pose)) s.look.pose = raw.look.pose;
+   if (isPlainObject(raw.look)) {
+     if (validOutfit(raw.look.outfit)) s.look.outfit = raw.look.outfit;
+     if (validPose(raw.look.pose)) s.look.pose = raw.look.pose;
+   }
+
+    // 每日新词计数：只有 day 为合法日期且 count 为非负整数时才保留，否则回退安全默认。
+    if (isPlainObject(raw.cardNew) &&
+        isValidDateString(raw.cardNew.day) &&
+        Number.isInteger(raw.cardNew.count) && raw.cardNew.count >= 0) {
+      s.cardNew = { day: raw.cardNew.day, count: raw.cardNew.count };
     }
 
-    return s;
-  }
+   return s;
+ }
 
   /* ---------- 持久化 ---------- */
 
@@ -602,8 +612,8 @@
     return item.due;
   }
 
-  // 今天及之前到期的词句，按队列顺序返回。
-  function due() {
+ // 今天及之前到期的词句，按队列顺序返回。
+ function due() {
     var day = today();
     var keys = [];
     for (var key in state.items) {
@@ -614,10 +624,64 @@
       if (diff !== 0) return diff;
       return a < b ? -1 : a > b ? 1 : 0;
     });
-    return keys;
+   return keys;
+ }
+
+  // 当天已通过单词卡首次引入的新词数；非今天或 day 为空时返回 0，不写存储。
+  function newCardCount() {
+    return state.cardNew.day === today() ? state.cardNew.count : 0;
   }
 
-  /* ---------- 公仔装扮 ---------- */
+  // 单词卡评分：新词首次经卡片引入才计 cardNew；已有词只更新排期与累计次数。
+  // 非法 key / grade 返回 null 且不同步、不改状态、不写存储。
+  // again：重置 stage 0、今天到期、seq++；hard：stage=max(0,stage-2)；
+  // good：intervalDays 按旧 stage 取 1/3/7/14/30，stage=min(oldStage+1,5)。
+  function reviewCard(key, grade) {
+    if (!isItemKey(key)) return null;
+    if (grade !== 'again' && grade !== 'hard' && grade !== 'good') return null;
+    sync();
+    var day = today();
+    var item;
+    var isNew = false;
+    if (!Object.prototype.hasOwnProperty.call(state.items, key)) {
+      state.seq += 1;
+      item = { due: day, stage: 0, seq: state.seq };
+      state.items[key] = item;
+      isNew = true;
+      if (state.cardNew.day !== day) {
+        state.cardNew.day = day;
+        state.cardNew.count = 1;
+      } else {
+        state.cardNew.count += 1;
+      }
+    } else {
+      item = state.items[key];
+    }
+    var oldStage = item.stage;
+    var intervalDays;
+    state.reviews += 1;
+    if (grade === 'again') {
+      state.seq += 1;
+      item.seq = state.seq;
+      item.due = day;
+      item.stage = 0;
+      intervalDays = 0;
+    } else if (grade === 'hard') {
+      var hardStage = Math.max(0, oldStage - 2);
+      intervalDays = INTERVALS[Math.min(hardStage, INTERVALS.length - 1)];
+      item.stage = hardStage;
+      item.due = addDays(day, intervalDays) || day;
+    } else {
+      intervalDays = INTERVALS[Math.min(oldStage, INTERVALS.length - 1)];
+      item.stage = Math.min(oldStage + 1, INTERVALS.length);
+      item.due = addDays(day, intervalDays) || day;
+    }
+    recordDay(day);
+    persist();
+    return { due: item.due, stage: item.stage, intervalDays: intervalDays, isNew: isNew };
+  }
+
+ /* ---------- 公仔装扮 ---------- */
 
   // 无参数或非对象：返回当前状态副本；合法字段逐项更新并落盘，非法值忽略。
   function look(input) {
@@ -732,9 +796,11 @@
     save: save,
     star: star,
     stars: stars,
-    learn: learn,
-    rate: rate,
-    due: due,
+   learn: learn,
+   rate: rate,
+    newCardCount: newCardCount,
+    reviewCard: reviewCard,
+   due: due,
     look: look,
     scheduled: scheduled,
     recent: recent,
