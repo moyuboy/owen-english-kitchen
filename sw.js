@@ -7,7 +7,7 @@
 var CACHE_PREFIX = 'Owen英语私厨-' + self.registration.scope + '-';
 var PREVIOUS_PREFIX = 'tianpule-shi-english-' + self.registration.scope + '-';
 /* build.py 会把唯一占位符替换为基于内容哈希的 shell-<hash>。 */
-var CACHE_NAME = CACHE_PREFIX + 'shell-2d2742c48df0dd81';
+var CACHE_NAME = CACHE_PREFIX + 'shell-279b838cbdecc3da';
 
 var PRECACHE_PATHS = [
   './index.html',
@@ -38,12 +38,19 @@ var PRECACHE_URLS = PRECACHE_PATHS.map(toAbsolute);
 var INDEX_URL = toAbsolute('./index.html');
 var SCOPE_URL = new URL(self.registration.scope);
 var SCOPE_PATH = SCOPE_URL.pathname;
+/* sw.js 由 ./sw.js 注册，scope 为带尾斜杠的 SCOPE_PATH（如 /app/），无尾斜杠地址不在 scope 内。
+ * 下面的无尾斜杠分支只做路径归一化防御，不改变 scope（避免根 scope 误匹配 /apple 等兄弟路径）。
+ * 在线访问无尾斜杠地址依赖部署层 301/302 重定向到带尾斜杠地址；离线无尾斜杠访问不受支持。 */
 var SCOPE_PATH_NO_SLASH = SCOPE_PATH.length > 1 ? SCOPE_PATH.replace(/\/$/, '') : SCOPE_PATH;
 
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
-      return cache.addAll(PRECACHE_URLS.map(function(url) { return new Request(url,{cache:'reload'}); }));
+      return cache.addAll(PRECACHE_URLS.map(function(url) { return new Request(url,{cache:'reload'}); }))
+        .catch(function (err) {
+          /* addAll 失败时新版本缓存尚未激活：删掉空缓存壳（不删除其他版本缓存），再抛出原始错误。 */
+          return caches.delete(CACHE_NAME).then(function () { throw err; }, function () { throw err; });
+        });
     }).then(function () {
       if (typeof self.skipWaiting === 'function') return self.skipWaiting();
       return undefined;
@@ -74,6 +81,7 @@ function isInScope(requestUrl) {
   if (!requestUrl || requestUrl.origin !== SCOPE_URL.origin) return false;
   if (SCOPE_PATH === '/') return true;
   var path = requestUrl.pathname;
+  /* SCOPE_PATH_NO_SLASH 分支在默认 scope 下收不到 /app 这类请求（见文件顶部说明），保留仅为路径防御。 */
   return path === SCOPE_PATH ||
     path === SCOPE_PATH_NO_SLASH ||
     path.indexOf(SCOPE_PATH) === 0;
@@ -120,6 +128,7 @@ self.addEventListener('fetch', function (event) {
 
   if (!isInScope(requestUrl)) return;
 
+  /* 无尾斜杠导航依赖部署层 301/302 重定向到带尾斜杠地址；离线访问无尾斜杠地址不受支持。 */
   if (request.mode === 'navigate' && (requestUrl.pathname === SCOPE_PATH ||
       requestUrl.pathname === SCOPE_PATH_NO_SLASH || requestUrl.pathname === new URL(INDEX_URL).pathname)) {
     event.respondWith(handleNavigation(request));

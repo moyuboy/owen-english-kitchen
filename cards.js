@@ -46,23 +46,31 @@
   }
 
   // 展开课程词库：每课只取 words[i] 四元组，不包含 phrases。
+  // 重复课程数据按课程 id 与词 key 双重去重：同一课程 id 只取首次出现，同一 key 只保留首条。
   function entries(courses, daily) {
     var out = [];
     if (!Array.isArray(courses)) return out;
     var ids = dailyIds(daily);
+    var seenCourses = Object.create(null);
+    var seenKeys = Object.create(null);
     for (var c = 0; c < courses.length; c++) {
       var course = courses[c];
       if (!course || typeof course !== 'object') continue;
       var id = toPositiveId(course.id);
       if (id === null) continue;
+      if (seenCourses[id]) continue;
+      seenCourses[id] = true;
       var track = ids.indexOf(id) !== -1 ? 'daily' : 'business';
       var title = course.title == null ? '' : course.title;
       var words = Array.isArray(course.words) ? course.words : [];
       for (var i = 0; i < words.length; i++) {
         var word = words[i];
         if (!Array.isArray(word)) continue;
+        var key = id + '-w' + i;
+        if (seenKeys[key]) continue;
+        seenKeys[key] = true;
         out.push({
-          key: id + '-w' + i,
+          key: key,
           en: word[0] == null ? '' : word[0],
           zh: word[1] == null ? '' : word[1],
           example: word[2] == null ? '' : word[2],
@@ -109,7 +117,8 @@
     }
     var used = Number(Study.newCardCount());
     if (!isFinite(used) || used < 0) used = 0;
-    var newRemaining = Math.max(0, limit - used);
+    // 非整数已用额度向下取整剩余额度，避免多取新词；newUsed 仍如实报告已用数。
+    var newRemaining = Math.max(0, Math.floor(limit - used));
     var fresh = [];
     for (i = 0; i < pool.length && fresh.length < newRemaining; i++) {
       var entry = pool[(start + i) % pool.length];

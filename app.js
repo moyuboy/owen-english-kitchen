@@ -8,7 +8,7 @@
   const GITHUB_OWNER = 'moyuboy';
   const GITHUB_REPO = 'owen-english-kitchen-backup';
   const GITHUB_PATH = 'backups/learning-progress.json';
-  const VERSION = 'v1.7.1';
+  const VERSION = 'v1.7.2';
   const REPORTING = window.REPORTING || [];
   const business = [...FOOD, ...SALES, ...REPORTING];
   const courses = [...business, ...DAILY];
@@ -123,6 +123,8 @@
     githubRestoreCandidate = null,
     githubUploadCandidate = null,
     githubPendingFocus = '',
+    githubOpSeq = 0,
+    githubRouteGen = 0,
     githubConfigDirty = false,
     githubTransientDirty = false;
   let updatePromptPending = false;
@@ -294,9 +296,13 @@
   function flashEntry() {
     const p = cardPlan();
     const ready = p.total > 0;
+    // 今日可学新词取实际可选新词数（fresh），不是剩余额度；词库全部排期后不再显示额度。
+    const newAvailable = p.fresh.length;
+    const doneLead =
+      p.newRemaining === 0 ? '今日单词卡已完成，明天再来' : '词库里的新词都已排入复习计划，暂无新词可学';
     return `<section class="panel flashEntry" aria-labelledby="flashEntryTitle">
-  <div class="flashEntryMain"><span class="flashEmblem" aria-hidden="true">${ico('cards', 26)}</span><div><h2 id="flashEntryTitle">今日单词卡</h2><p>${ready ? '看英文先回想，再翻面确认' : '今日单词卡已完成，明天再来'}</p></div></div>
-  <div class="flashEntryMeta"><span><strong>${p.due.length}</strong> 张待复习</span><span><strong>${p.newRemaining}</strong> 个新词可学</span></div>
+  <div class="flashEntryMain"><span class="flashEmblem" aria-hidden="true">${ico('cards', 26)}</span><div><h2 id="flashEntryTitle">今日单词卡</h2><p>${ready ? '看英文先回想，再翻面确认' : doneLead}</p></div></div>
+  <div class="flashEntryMeta"><span><strong>${p.due.length}</strong> 张待复习</span><span><strong>${newAvailable}</strong> 个新词可学</span></div>
   <div class="flashEntryActions">${ready ? btn('flash-start', '开始今日单词卡' + ico('arrow', 18), 'flashEntryStart') : link('cards', '查看今日单词卡', 'flashEntryStart')}${ready ? link('cards', '查看计划', 'flashEntryPlan') : ''}</div>
 </section>`;
   }
@@ -304,6 +310,15 @@
     const p = cardPlan();
     const c = current();
     const ready = p.total > 0;
+    // 实际可选新词数（fresh）可能小于剩余额度：词库全部排期后不能把额度当成可学新词。
+    const newAvailable = p.fresh.length;
+    const doneTitle = p.newRemaining === 0 ? '今日已完成' : '暂无新词可学';
+    const doneCopy =
+      p.newRemaining === 0
+        ? `今天的到期复习和 ${p.newLimit} 张新词卡都已完成，明天会自动安排新的新词。`
+        : p.newUsed > 0
+          ? '今天的到期复习和今日新词卡都已完成；词库中暂无未学新词可排，明天再来继续学习。'
+          : '今天没有到期的复习；词库中的新词都已排入复习计划，暂无新词可学，到期后会出现在这里。';
     const free = ['business', 'daily']
       .map((track) => {
         const n = flashCount(track);
@@ -316,15 +331,15 @@
   <div class="flashPlanTop"><span class="flashEmblem" aria-hidden="true">${ico('cards', 28)}</span><div><h2 id="flashPlanTitle">今日单词卡</h2><p>${labelFor(c)}第 ${numberFor(c)} 课优先 · 先复习到期词，再学今日新词</p></div></div>
   <div class="flashStats">
     <div><strong>${p.due.length}</strong><small>待复习（张）</small></div>
-    <div><strong>${p.newRemaining}</strong><small>今日新词剩余</small></div>
+    <div><strong>${newAvailable}</strong><small>今日新词剩余</small></div>
     <div><strong>${p.total}</strong><small>今日总数（张）</small></div>
   </div>
-  <p class="flashNewNote">今日新词：上限 ${p.newLimit} 张 · 已用 ${p.newUsed} 张 · 剩余 ${p.newRemaining} 张。每天重新计算；完整学一轮建议预留 20–30 分钟。</p>
+  <p class="flashNewNote">今日新词：上限 ${p.newLimit} 张 · 已用 ${p.newUsed} 张 · 剩余 ${newAvailable} 张${newAvailable < p.newRemaining ? '（词库暂无可排的未学新词）' : ''}。每天重新计算；完整学一轮建议预留 20–30 分钟。</p>
   ${
     ready
       ? btn('flash-start', '开始今日单词卡' + ico('arrow', 18), 'primary') +
         '<p class="flashModeNote">今日卡按评级同步复习安排：忘记的卡片本轮末尾再练，模糊缩短间隔，认识按计划前进。</p>'
-      : `<div class="flashDoneNote" role="status"><strong>今日已完成</strong><p>今天的到期复习和 ${p.newLimit} 张新词卡都已完成，明天会自动安排新的新词。</p></div>${link('review', '去复习词句' + ico('arrow', 18), 'primary')}`
+      : `<div class="flashDoneNote" role="status"><strong>${doneTitle}</strong><p>${doneCopy}</p></div>${link('review', '去复习词句' + ico('arrow', 18), 'primary')}`
   }
 </section>
 <section class="panel flashFree" aria-labelledby="flashFreeTitle">
@@ -456,9 +471,17 @@
         Voice.stop();
         if (!s.queue.length) s.finished = true;
         render(true);
-        const done = $('.flashDone');
-        if (done) done.focus({ preventScroll: true });
-        if (s.finished) window.scrollTo(0, 0);
+        const card = $('.flashCard');
+        if (card) {
+          card.focus({ preventScroll: true });
+          if (typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'nearest' });
+        } else {
+          const done = $('.flashDone');
+          if (done) {
+            done.focus({ preventScroll: true });
+            window.scrollTo(0, 0);
+          }
+        }
         toast('今日新词额度已用完，已跳过未学新词；到期复习不受影响。');
         announceFlash(s.finished ? '本轮完成；今日新词额度已用完。' : '今日新词额度已用完，已跳过一张未学新词。');
         return;
@@ -909,13 +932,20 @@ function markBackupDone() {
       return false;
     }
   }
-  function githubMessage(text, kind = '') {
-    githubNotice = text ? { text, kind } : null;
+  function githubMessage(text, kind = '', check = false) {
+    githubNotice = text ? { text, kind, check: !!check } : null;
     const el = $('#githubStatus');
     if (el) {
       el.textContent = text;
       el.className = 'backupStatus' + (kind ? ' ' + kind : '');
     }
+  }
+  function githubApplyPendingFocus() {
+    const selector = githubPendingFocus;
+    githubPendingFocus = '';
+    if (!selector) return;
+    const target = $(selector);
+    if (target && !target.disabled) target.focus({ preventScroll: true });
   }
   function githubSetBusy(on) {
     githubBusy = on;
@@ -935,12 +965,7 @@ function markBackupDone() {
         if (wardrobeOpen()) pendingSyncRender = true;
         else render(true);
       }
-      const selector = githubPendingFocus;
-      githubPendingFocus = '';
-      if (selector) {
-        const target = $(selector);
-        if (target && !target.disabled) target.focus({ preventScroll: true });
-      }
+      githubApplyPendingFocus();
     }
   }
   function ghBtn(action, content, cls = '', label = '') {
@@ -1274,6 +1299,47 @@ function markBackupDone() {
         }
       : null;
   }
+  // 同步方向与比较结果不保存为快照：渲染面板和执行动作前都按当前本地状态实时计算。
+  function githubPendingSnapshot() {
+    const pending = pendingGithubConnection;
+    if (!pending) return null;
+    const cfgLike = { owner: pending.owner, repo: pending.repo, path: pending.path, token: pending.token };
+    const localState = githubLocalState();
+    if (!BS || !localState) return { cfgLike, localState, classification: null, comparison: null };
+    const classification = BS.classifyConnection(
+      localState,
+      githubRemoteInput(pending.remoteInfo),
+      hasLearningData(),
+    );
+    const comparison = pending.remoteInfo
+      ? githubCompareLocalRemote(localState, pending.remoteInfo, cfgLike)
+      : null;
+    return { cfgLike, localState, classification, comparison };
+  }
+  function githubBeginOp() {
+    githubOpSeq += 1;
+    return { seq: githubOpSeq, route: route(), gen: githubRouteGen };
+  }
+  function githubOpAlive(op) {
+    return (
+      !!op &&
+      op.seq === githubOpSeq &&
+      op.route === 'chart' &&
+      op.gen === githubRouteGen &&
+      route() === 'chart'
+    );
+  }
+  function githubCheckDoneMessage(direction) {
+    if (direction === 'empty-remote')
+      return '连接检查完成：GitHub 上还没有备份文件，请确认是否上传本地进度作为初始备份。';
+    if (direction === 'local-empty-remote-has-data')
+      return '连接检查完成：云端有备份，当前浏览器还没有学习数据，请确认是否从 GitHub 恢复。';
+    if (direction === 'identical') return '连接检查完成：本地与 GitHub 上的备份内容一致。';
+    return '连接检查完成：本地与 GitHub 上的备份不一致，请选择同步方向。';
+  }
+  function githubDirectionChangedMessage() {
+    return '本地或云端的备份状态已变化，已按最新状态更新同步方向，请重新确认。';
+  }
   async function githubCheckConnection() {
     if (githubBusy) return;
     const read = githubReadConfigInputs();
@@ -1285,6 +1351,7 @@ function markBackupDone() {
       githubMessage('备份同步模块尚未加载，请刷新页面后重试。', 'error');
       return;
     }
+    const op = githubBeginOp();
     githubSetBusy(true);
     githubMessage('正在检查 GitHub 连接与远端备份…');
     pendingGithubConnection = null;
@@ -1293,6 +1360,7 @@ function markBackupDone() {
     try {
       const cfg = read.config;
       const metaRes = await githubRequest(cfg, { kind: 'repo' });
+      if (!githubOpAlive(op)) return;
       if (!metaRes.ok) {
         if (metaRes.status === 401) throw new Error('GitHub 令牌无效或已过期，请更新令牌后重试。');
         if (metaRes.status === 403)
@@ -1305,37 +1373,34 @@ function markBackupDone() {
       try {
         meta = await metaRes.json();
       } catch (error) {}
+      if (!githubOpAlive(op)) return;
       const isPublic = !!meta && meta.private === false;
       const remote = await githubReadRemote(cfg);
+      if (!githubOpAlive(op)) return;
       const localState = githubLocalState();
       if (!localState) throw new Error('无法读取本地学习记录，请刷新页面后重试。');
-      const localHasData = hasLearningData();
-      const classification = BS.classifyConnection(localState, githubRemoteInput(remote), localHasData);
-      const comparison =
-        remote.exists && localState
-          ? githubCompareLocalRemote(localState, remote, {
-              owner: cfg.owner,
-              repo: cfg.repo,
-              path: cfg.path,
-            })
-          : null;
+      // 只保存本次输入与远端信息；分类/比较结论由 githubPendingSnapshot() 实时计算。
       pendingGithubConnection = {
         owner: cfg.owner,
         repo: cfg.repo,
         path: cfg.path,
         token: cfg.token,
         remoteInfo: remote.exists ? remote : null,
-        classification,
-        comparison,
         publicRepo: isPublic,
       };
-      githubMessage('');
+      const snapshot = githubPendingSnapshot();
+      const direction =
+        snapshot && snapshot.classification ? snapshot.classification.direction : 'both-have-data';
+      githubMessage(githubCheckDoneMessage(direction), '', true);
+      githubPendingFocus = '#githubConnectChoice .githubChoiceActions button.primary';
       render(true);
     } catch (error) {
-      githubMessage(
-        error && error.message ? error.message : '检查 GitHub 连接失败，请检查网络、仓库和令牌后重试。',
-        'error',
-      );
+      if (githubOpAlive(op)) {
+        githubMessage(
+          error && error.message ? error.message : '检查 GitHub 连接失败，请检查网络、仓库和令牌后重试。',
+          'error',
+        );
+      }
     } finally {
       githubSetBusy(false);
     }
@@ -1343,14 +1408,14 @@ function markBackupDone() {
   function githubConnectChoice() {
     const pending = pendingGithubConnection;
     if (!pending) return '';
-    const classification = pending.classification || {};
+    const snapshot = githubPendingSnapshot() || { classification: {}, comparison: null, localState: null };
+    const classification = snapshot.classification || {};
     const direction = classification.direction || 'both-have-data';
     const remote = pending.remoteInfo;
-    const localState = githubLocalState();
+    const localState = snapshot.localState;
     const localSummary = githubSummarize(localState) || classification.summaryLocal || {};
     const remoteSummary = remote && (remote.summary || githubSummarize(remote.envelope && remote.envelope.state));
-    const cfgLike = { owner: pending.owner, repo: pending.repo, path: pending.path, token: pending.token };
-    const comparison = remote ? pending.comparison || githubCompareLocalRemote(localState, remote, cfgLike) : null;
+    const comparison = remote ? snapshot.comparison : null;
     const warning = pending.publicRepo
       ? '<p class="githubWarn" id="githubPublicRepo">当前是公开仓库：备份文件可能被他人查看，建议改用私有仓库，仍可继续连接。</p>'
       : '';
@@ -1426,12 +1491,21 @@ function markBackupDone() {
       githubMessage('备份同步模块尚未加载，请刷新页面后重试。', 'error');
       return;
     }
+    const snapshot = githubPendingSnapshot() || {};
+    const direction = snapshot.classification ? snapshot.classification.direction : 'both-have-data';
     const remote = pending.remoteInfo;
+    if (!force && direction !== 'empty-remote') {
+      githubMessage(githubDirectionChangedMessage(), '');
+      githubPendingFocus = '#githubConnectChoice .githubChoiceActions button.primary';
+      render(true);
+      githubApplyPendingFocus();
+      return;
+    }
     if (force && remote && remote.exists) {
       const localSum = githubSummarize(githubLocalState());
       const remoteSum = remote.summary || githubSummarize(remote.envelope && remote.envelope.state);
       const lead =
-        pending.classification && pending.classification.direction === 'local-empty-remote-has-data'
+        direction === 'local-empty-remote-has-data'
           ? '当前浏览器还没有学习数据，仍要覆盖 GitHub 上的备份吗？\n'
           : '确定用本地进度覆盖 GitHub 上的备份吗？\n';
       const message =
@@ -1496,8 +1570,15 @@ function markBackupDone() {
     if (githubBusy) return;
     const pending = pendingGithubConnection;
     if (!pending || !pending.remoteInfo) return;
-    const direction = pending.classification ? pending.classification.direction : '';
-    const cfgLike = { owner: pending.owner, repo: pending.repo, path: pending.path, token: pending.token };
+    if (!BS) {
+      githubMessage('备份同步模块尚未加载，请刷新页面后重试。', 'error');
+      return;
+    }
+    // 点击时重新按当前本地状态判定方向：本地已有数据时绝不按旧的 local-empty 直接覆盖。
+    const snapshot = githubPendingSnapshot() || {};
+    const direction = snapshot.classification ? snapshot.classification.direction : 'both-have-data';
+    const cfgLike =
+      snapshot.cfgLike || { owner: pending.owner, repo: pending.repo, path: pending.path, token: pending.token };
     if (direction === 'local-empty-remote-has-data') {
       githubSetBusy(true);
       githubMessage('正在从 GitHub 恢复学习记录…');
@@ -1513,19 +1594,40 @@ function markBackupDone() {
       }
       return;
     }
-    const localState = githubLocalState();
-    const comparison = pending.comparison || githubCompareLocalRemote(localState, pending.remoteInfo, cfgLike);
+    if (direction !== 'both-have-data') {
+      githubMessage(githubDirectionChangedMessage(), '');
+      githubPendingFocus = '#githubConnectChoice .githubChoiceActions button.primary';
+      render(true);
+      githubApplyPendingFocus();
+      return;
+    }
     githubRestoreCandidate = {
       remoteInfo: pending.remoteInfo,
-      comparison,
+      comparison: snapshot.comparison,
       fromConnect: true,
     };
+    githubMessage('已读取 GitHub 上的备份，请确认是否用云端备份覆盖本地。', '');
+    githubPendingFocus = '#githubRestoreConfirm [data-do="github-restore-confirm-yes"]';
     render(true);
+    githubApplyPendingFocus();
   }
   function githubConnectSaveOnly() {
     if (githubBusy) return;
     const pending = pendingGithubConnection;
     if (!pending || !pending.remoteInfo) return;
+    if (!BS) {
+      githubMessage('备份同步模块尚未加载，请刷新页面后重试。', 'error');
+      return;
+    }
+    const snapshot = githubPendingSnapshot() || {};
+    const direction = snapshot.classification ? snapshot.classification.direction : 'both-have-data';
+    if (direction !== 'identical') {
+      githubMessage(githubDirectionChangedMessage(), '');
+      githubPendingFocus = '#githubConnectChoice .githubChoiceActions button.primary';
+      render(true);
+      githubApplyPendingFocus();
+      return;
+    }
     const remote = pending.remoteInfo;
     githubSetBusy(true);
     try {
@@ -1654,24 +1756,29 @@ function markBackupDone() {
       githubMessage('备份同步模块尚未加载，请刷新页面后重试。', 'error');
       return;
     }
+    const op = githubBeginOp();
     githubSetBusy(true);
     githubMessage('正在从 GitHub 读取备份…');
     githubRestoreCandidate = null;
     githubUploadCandidate = null;
     try {
       const remote = await githubReadRemote(cfg, { action: '恢复' });
+      if (!githubOpAlive(op)) return;
       if (!remote.exists)
         throw new Error('GitHub 备份仓库中还没有找到备份文件，请先点“备份到 GitHub”。');
       const localState = githubLocalState();
       const comparison = githubCompareLocalRemote(localState, remote, cfg);
       githubRestoreCandidate = { remoteInfo: remote, comparison, fromConnect: false };
-      githubMessage('');
+      githubMessage('已读取 GitHub 上的备份，请确认是否用云端备份覆盖本地。', '');
+      githubPendingFocus = '#githubRestoreConfirm [data-do="github-restore-confirm-yes"]';
       render(true);
     } catch (error) {
-      githubMessage(
-        error && error.message ? error.message : '从 GitHub 恢复失败，请稍后重试。当前学习记录没有变化。',
-        'error',
-      );
+      if (githubOpAlive(op)) {
+        githubMessage(
+          error && error.message ? error.message : '从 GitHub 恢复失败，请稍后重试。当前学习记录没有变化。',
+          'error',
+        );
+      }
     } finally {
       githubSetBusy(false);
     }
@@ -1773,8 +1880,22 @@ function markBackupDone() {
     const remoteSum = remote.summary || (candidate.comparison && candidate.comparison.summaryRemote) || {};
     const sync = githubSyncState(cfg);
     const localBaselineAt = sync.lastExportedAt || sync.lastAt || '';
+    // 面板打开期间本地状态可能变化（同页学习/导入、其他标签页）：每次渲染都按当前状态重算原因与对比。
+    const localFp = githubFingerprint(localState);
+    const baseline = sync.baselineFingerprint;
+    const localUnchanged = baseline !== null && localFp === baseline;
+    let reasonKind = candidate.reasonKind || 'unknown-base';
+    let comparison = candidate.comparison || null;
+    if (BS && localState && remote.envelope) {
+      reasonKind = baseline === null ? 'unknown-base' : localUnchanged ? 'remote-newer' : 'both-changed';
+      comparison = BS.compareStates(localState, remote.envelope.state, {
+        localIsBaseline: localUnchanged,
+        localExportedAt: sync.lastExportedAt || sync.lastAt || '',
+        remoteExportedAt: remote.exportedAt || '',
+      });
+    }
     const reason =
-      candidate.reasonKind === 'remote-newer'
+      reasonKind === 'remote-newer'
         ? '本地自上次同步后没有新变化，而 GitHub 上的备份与上次同步时不同。直接用本地覆盖可能丢失云端较新的内容，建议先「从 GitHub 恢复」。'
         : '无法确认本地比 GitHub 上的备份更新（或云端在上次同步后也有变化）。为避免把较旧/回退的状态推回云端，请先确认。';
     return (
@@ -1788,7 +1909,7 @@ function markBackupDone() {
       '</p>' +
       githubCompareRows(localSum, remoteSum, localBaselineAt, remote.exportedAt || '') +
       '<p class="githubCompareVerdict" id="githubUploadVerdict">' +
-      esc(reason + githubReasonsText(candidate.comparison && candidate.comparison.reasons)) +
+      esc(reason + githubReasonsText(comparison && comparison.reasons)) +
       '</p>' +
       '<div class="githubConfirmActions">' +
       ghBtn('github-upload-cancel', '取消上传', 'primary') +
@@ -1808,17 +1929,22 @@ function markBackupDone() {
       githubMessage('备份同步模块尚未加载，请刷新页面后重试。', 'error');
       return;
     }
+    const op = githubBeginOp();
     githubSetBusy(true);
     githubMessage('正在备份到 GitHub…');
     githubUploadCandidate = null;
     githubRestoreCandidate = null;
+    let uploadStarted = false;
     try {
       const remote = await githubReadRemote(cfg, { forUpload: true });
+      // 读取期间离开了进度页：丢弃这次异步结果，不写候选，避免回到进度页凭空弹出确认面板。
+      if (!githubOpAlive(op)) return;
       const localState = githubLocalState();
       if (!localState) throw new Error('无法读取本地学习记录，请刷新页面后重试。');
       const localFp = BS.fingerprint(localState);
       const sync = githubSyncState(cfg);
       if (!remote.exists) {
+        uploadStarted = true;
         await githubCommitUpload(cfg, '', true);
         return;
       }
@@ -1838,6 +1964,7 @@ function markBackupDone() {
       const localUnchanged = baseline !== null && localFp === baseline;
       const remoteUnchanged = baseline !== null && remote.fingerprint === baseline;
       if (baseline !== null && remoteUnchanged && !localUnchanged) {
+        uploadStarted = true;
         await githubCommitUpload(cfg, remote.sha, false);
         return;
       }
@@ -1849,13 +1976,16 @@ function markBackupDone() {
         remoteExportedAt: remote.exportedAt || '',
       });
       githubUploadCandidate = { remoteInfo: remote, reasonKind, comparison };
-      githubMessage('');
+      githubMessage('检测到本地与 GitHub 备份不一致，请确认是否仍用本地覆盖云端。', '');
+      githubPendingFocus = '#githubUploadConfirm [data-do="github-upload-cancel"]';
       render(true);
     } catch (error) {
-      githubMessage(
-        error && error.message ? error.message : 'GitHub 备份失败，请稍后重试。当前学习记录没有变化。',
-        'error',
-      );
+      if (uploadStarted || githubOpAlive(op)) {
+        githubMessage(
+          error && error.message ? error.message : 'GitHub 备份失败，请稍后重试。当前学习记录没有变化。',
+          'error',
+        );
+      }
     } finally {
       githubSetBusy(false);
     }
@@ -1986,8 +2116,16 @@ function markBackupDone() {
   }
   function githubPanel() {
     const cfg = githubConfig();
+    // 连接检查的 live 文案随当前同步方向实时更新，避免本地状态变化后仍播报旧方向。
+    let noticeText = githubNotice ? githubNotice.text : '';
+    if (githubNotice && githubNotice.check && pendingGithubConnection) {
+      const snapshot = githubPendingSnapshot();
+      const direction =
+        snapshot && snapshot.classification ? snapshot.classification.direction : 'both-have-data';
+      noticeText = githubCheckDoneMessage(direction);
+    }
     const notice = githubNotice
-      ? '<p id="githubStatus" class="backupStatus' + (githubNotice.kind ? ' ' + githubNotice.kind : '') + '" role="status" aria-live="polite">' + esc(githubNotice.text) + '</p>'
+      ? '<p id="githubStatus" class="backupStatus' + (githubNotice.kind ? ' ' + githubNotice.kind : '') + '" role="status" aria-live="polite">' + esc(noticeText) + '</p>'
       : '<p id="githubStatus" class="backupStatus" role="status" aria-live="polite"></p>';
     let connected = '';
     if (cfg) {
@@ -2300,7 +2438,15 @@ function markBackupDone() {
         history.replaceState(null, '', location.pathname + location.search + '#' + path);
       } catch (error) {}
     }
+    // 不在进度页时不再保留任何 GitHub 异步候选/连接选择（跨路由的旧响应一律作废）。
+    if (path !== 'chart') {
+      pendingGithubConnection = null;
+      githubRestoreCandidate = null;
+      githubUploadCandidate = null;
+      githubPendingFocus = '';
+    }
     if (path !== lastRoute) {
+      githubRouteGen += 1;
       githubNotice = null;
       if (path !== 'chart') {
         pendingGithubConnection = null;

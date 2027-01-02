@@ -75,12 +75,20 @@
     try {
       if (typeof window.CustomEvent === 'function') {
         event = new window.CustomEvent('voicechange', { detail: detail });
-      } else if (window.document && typeof window.document.createEvent === 'function') {
-        event = window.document.createEvent('CustomEvent');
-        event.initCustomEvent('voicechange', false, false, detail);
       }
     } catch (err) {
       event = null;
+    }
+    // CustomEvent 缺失或构造器抛错时继续尝试 document.createEvent 降级。
+    if (!event) {
+      try {
+        if (window.document && typeof window.document.createEvent === 'function') {
+          event = window.document.createEvent('CustomEvent');
+          event.initCustomEvent('voicechange', false, false, detail);
+        }
+      } catch (err) {
+        event = null;
+      }
     }
     if (!event) return;
     try {
@@ -172,6 +180,10 @@
       ? ''
       : String(text).replace(/\s+/g, ' ').trim();
     if (!content) {
+      // 早退路径也必须先让当前轮失效并取消旧朗读，之后才派发错误状态，避免旧 utterance 的 onend 覆盖错误。
+      runId += 1;
+      resetState();
+      cancelEngine();
       emitVoice('', ERROR_EMPTY);
       return false;
     }
@@ -179,6 +191,9 @@
     var synth = getSynth();
     var Utterance = getUtteranceCtor();
     if (!synth || typeof synth.speak !== 'function' || !Utterance) {
+      runId += 1;
+      resetState();
+      cancelEngine();
       emitVoice('', ERROR_UNSUPPORTED);
       return false;
     }
@@ -191,6 +206,7 @@
     var voices = getVoices();
     var voice = pickVoice(voices);
     if (voices.length > 0 && !voice) {
+      // 此前已完成 runId 递增、resetState 与 cancelEngine，旧朗读已失效并取消。
       runId += 1;
       emitVoice('', ERROR_NO_ENGLISH);
       return false;

@@ -37,7 +37,7 @@
   var TASK_MIN = 0;
   var TASK_MAX = 2;
   var INTERVALS = [1, 3, 7, 14, 30];
-  var ITEM_KEY_RE = /^([1-9][0-9]*)-([wp])([0-9]+)$/;
+  var ITEM_KEY_RE = /^([1-9][0-9]*)-([wp])(0|[1-9][0-9]*)$/;
   var POSITION_KEY_RE = /^([1-9][0-9]*)-([0-2])$/;
  var STAR_KEY_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
  var DATE_RE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
@@ -56,11 +56,14 @@
 
   function toInteger(value) {
     if (typeof value === 'number') {
-      return isFinite(value) && Math.floor(value) === value ? value : null;
+      return Number.isSafeInteger(value) ? value : null;
     }
     if (typeof value === 'string') {
       var text = value.replace(/^\s+|\s+$/g, '');
-      if (/^[0-9]+$/.test(text)) return parseInt(text, 10);
+      if (/^[0-9]+$/.test(text)) {
+        var parsed = parseInt(text, 10);
+        if (Number.isSafeInteger(parsed)) return parsed;
+      }
     }
     return null;
   }
@@ -288,7 +291,17 @@
         }
         if (list.length) {
           list.sort(function (a, b) { return a - b; });
-          s.done[String(doneId)] = list;
+          var doneKey = String(doneId);
+          var existingDone = s.done[doneKey];
+          if (existingDone) {
+            // 同一课号的别名键（如 '1' 与 '01'）按并集合并，不覆盖先前任务。
+            for (var u = 0; u < list.length; u++) {
+              if (existingDone.indexOf(list[u]) === -1) existingDone.push(list[u]);
+            }
+            existingDone.sort(function (a, b) { return a - b; });
+          } else {
+            s.done[doneKey] = list;
+          }
         }
       }
     }
@@ -306,8 +319,9 @@
 
     if (isPlainObject(raw.recent)) {
       Object.keys(raw.recent).forEach(function (id) {
+        var recentLesson = toLessonId(id);
         var task = toTaskId(raw.recent[id]);
-        if (toLessonId(id) !== null && task !== null) s.recent[id] = task;
+        if (recentLesson !== null && task !== null) s.recent[String(recentLesson)] = task;
       });
     }
     if (isPlainObject(raw.positions)) {
@@ -375,15 +389,189 @@
   /* ---------- 持久化 ---------- */
 
   var lastSnapshot = null;
-  // 写入前和收到跨页变更时读取新快照。存储临时不可用时保留本页学习数据。
+  var STATE_FIELDS = ['lesson', 'group', 'lessons', 'manualOn', 'days', 'done', 'completedOn', 'recent', 'positions', 'stars', 'items', 'seq', 'reviews', 'look', 'cardNew'];
+
+  // 解析存储文本：只接受可解析为普通对象的 JSON，空白、损坏或非对象返回 null。
+  function parseStoredObject(raw) {
+    if (typeof raw !== 'string') return null;
+    if (raw.replace(/^\s+|\s+$/g, '') === '') return null;
+    try {
+      var value = JSON.parse(raw);
+      return isPlainObject(value) ? value : null;
+    } catch (error) { return null; }
+  }
+
+  // 含至少一个本应用状态字段的合法快照，才视为可采纳的并发/恢复写入。
+  function parseAppSnapshot(raw) {
+    var parsed = parseStoredObject(raw);
+    if (!parsed) return null;
+    for (var i = 0; i < STATE_FIELDS.length; i++) {
+      if (Object.prototype.hasOwnProperty.call(parsed, STATE_FIELDS[i])) return parsed;
+    }
+    return null;
+  }
+
+  function sameValue(a, b) {
+    if (a === b) return true;
+    if (typeof a !== typeof b || a === null || b === null) return false;
+    if (typeof a !== 'object') return false;
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
+  // 三向合并：以 lastSnapshot 为基线，保留本页未落盘改动并采纳远端快照中的新增改动。
+  // 仅用于降级恢复或写后并发写入，正常多标签同步仍整包采纳远端快照。
+  function mergeStates(base, local, remote) {
+    var baseState = base || freshState();
+    var merged = {};
+    var i, key, g;
+
+    merged.group = local.group;
+    merged.lessons = {};
+    for (i = 0; i < GROUPS.length; i++) {
+      g = GROUPS[i];
+      merged.lessons[g] = !sameValue(local.lessons[g], baseState.lessons[g])
+        ? local.lessons[g] : remote.lessons[g];
+    }
+    merged.lesson = merged.lessons[merged.group];
+
+    merged.manualOn = {};
+    for (i = 0; i < GROUPS.length; i++) {
+      g = GROUPS[i];
+      merged.manualOn[g] = !sameValue(local.manualOn[g], baseState.manualOn[g])
+        ? local.manualOn[g] : remote.manualOn[g];
+    }
+
+    merged.days = local.days.slice();
+    for (i = 0; i < remote.days.length; i++) {
+      if (merged.days.indexOf(remote.days[i]) === -1) merged.days.push(remote.days[i]);
+    }
+    merged.days.sort();
+
+    merged.done = {};
+    var doneIds = Object.keys(local.done).concat(Object.keys(remote.done));
+    for (i = 0; i < doneIds.length; i++) {
+      key = doneIds[i];
+      if (Object.prototype.hasOwnProperty.call(merged.done, key)) continue;
+      var union = [];
+      var localList = local.done[key] || [];
+      var remoteList = remote.done[key] || [];
+      for (var li = 0; li < localList.length; li++) {
+        if (union.indexOf(localList[li]) === -1) union.push(localList[li]);
+      }
+      for (var ri = 0; ri < remoteList.length; ri++) {
+        if (union.indexOf(remoteList[ri]) === -1) union.push(remoteList[ri]);
+      }
+      union.sort(function (a, b) { return a - b; });
+      merged.done[key] = union;
+    }
+
+    merged.completedOn = {};
+    for (i = 0; i < doneIds.length; i++) {
+      key = doneIds[i];
+      if (Object.prototype.hasOwnProperty.call(merged.completedOn, key)) continue;
+      var dates = [baseState.completedOn[key], local.completedOn[key], remote.completedOn[key]];
+      var chosen = null;
+      for (var di = 0; di < dates.length; di++) {
+        if (isValidDateString(dates[di]) && (chosen === null || dates[di] < chosen)) chosen = dates[di];
+      }
+      if (chosen !== null) merged.completedOn[key] = chosen;
+    }
+
+    merged.recent = {};
+    var recentIds = Object.keys(local.recent).concat(Object.keys(remote.recent));
+    for (i = 0; i < recentIds.length; i++) {
+      key = recentIds[i];
+      if (Object.prototype.hasOwnProperty.call(merged.recent, key)) continue;
+      var hasL = Object.prototype.hasOwnProperty.call(local.recent, key);
+      var hasR = Object.prototype.hasOwnProperty.call(remote.recent, key);
+      var lChanged = hasL && !sameValue(local.recent[key], baseState.recent[key]);
+      if (lChanged) merged.recent[key] = local.recent[key];
+      else if (hasR) merged.recent[key] = remote.recent[key];
+      else if (hasL) merged.recent[key] = local.recent[key];
+    }
+
+    merged.positions = {};
+    var mergePosKeys = Object.keys(local.positions).concat(Object.keys(remote.positions));
+    for (i = 0; i < mergePosKeys.length; i++) {
+      key = mergePosKeys[i];
+      if (Object.prototype.hasOwnProperty.call(merged.positions, key)) continue;
+      var plHas = Object.prototype.hasOwnProperty.call(local.positions, key);
+      var prHas = Object.prototype.hasOwnProperty.call(remote.positions, key);
+      var plChanged = plHas && !sameValue(local.positions[key], baseState.positions[key]);
+      if (plChanged) merged.positions[key] = local.positions[key];
+      else if (prHas) merged.positions[key] = remote.positions[key];
+      else if (plHas) merged.positions[key] = local.positions[key];
+    }
+
+    merged.stars = [];
+    var starKeys = [];
+    var starLists = [baseState.stars, local.stars, remote.stars];
+    for (var sl = 0; sl < starLists.length; sl++) {
+      for (i = 0; i < starLists[sl].length; i++) {
+        if (starKeys.indexOf(starLists[sl][i]) === -1) starKeys.push(starLists[sl][i]);
+      }
+    }
+    for (i = 0; i < starKeys.length; i++) {
+      key = starKeys[i];
+      var inBase = baseState.stars.indexOf(key) !== -1;
+      var inLocal = local.stars.indexOf(key) !== -1;
+      var inRemote = remote.stars.indexOf(key) !== -1;
+      var keep;
+      if (inLocal === inBase) keep = inRemote;
+      else if (inRemote === inBase) keep = inLocal;
+      else keep = inLocal;
+      if (keep) merged.stars.push(key);
+    }
+
+    merged.items = {};
+    var itemIds = Object.keys(local.items).concat(Object.keys(remote.items));
+    for (i = 0; i < itemIds.length; i++) {
+      key = itemIds[i];
+      if (Object.prototype.hasOwnProperty.call(merged.items, key)) continue;
+      var ilHas = Object.prototype.hasOwnProperty.call(local.items, key);
+      var irHas = Object.prototype.hasOwnProperty.call(remote.items, key);
+      var ilChanged = ilHas && !sameValue(local.items[key], baseState.items[key]);
+      if (ilChanged) merged.items[key] = local.items[key];
+      else if (irHas) merged.items[key] = remote.items[key];
+      else if (ilHas) merged.items[key] = local.items[key];
+    }
+
+    merged.seq = Math.max(local.seq, remote.seq);
+    for (key in merged.items) {
+      if (merged.items[key].seq > merged.seq) merged.seq = merged.items[key].seq;
+    }
+
+    merged.reviews = base
+      ? Math.max(0, local.reviews + remote.reviews - baseState.reviews)
+      : Math.max(local.reviews, remote.reviews);
+
+    merged.look = { outfit: remote.look.outfit, pose: remote.look.pose };
+    if (!sameValue(local.look.outfit, baseState.look.outfit)) merged.look.outfit = local.look.outfit;
+    if (!sameValue(local.look.pose, baseState.look.pose)) merged.look.pose = local.look.pose;
+
+    merged.cardNew = !sameValue(local.cardNew, baseState.cardNew)
+      ? local.cardNew : remote.cardNew;
+
+    return sanitize(merged);
+  }
+
+  // 写入前和收到跨页变更时读取新快照。存储临时不可用时保留本页学习数据；
+  // 降级恢复后先读取存储，若存在其他标签页的新快照则与本页未落盘改动合并。
   function sync() {
-    if (!persistent) return false;
     try {
       var raw = root.localStorage.getItem(STORAGE_KEY);
       if (raw === lastSnapshot) return false;
-      var updated = raw === null ? {} : JSON.parse(raw);
-      if (!isPlainObject(updated)) return false;
-      state = sanitize(updated);
+      if (persistent) {
+        var updated = raw === null ? {} : parseStoredObject(raw);
+        if (updated === null) return false;
+        state = sanitize(updated);
+        lastSnapshot = raw;
+        return true;
+      }
+      var remote = parseAppSnapshot(raw);
+      if (remote === null) return false;
+      var baseParsed = parseAppSnapshot(lastSnapshot);
+      state = mergeStates(baseParsed ? sanitize(baseParsed) : null, state, sanitize(remote));
       lastSnapshot = raw;
       return true;
     } catch (error) { return false; }
@@ -400,9 +588,9 @@
     try {
       var storage = root.localStorage;
       if (storage && typeof storage.getItem === 'function') {
-        // Only consult the previous storage ID when no current save exists.
-        var raw = storage.getItem(STORAGE_KEY) ?? storage.getItem('tianpuleshi.study.v1');
-        if (typeof raw === 'string' && raw !== '') parsed = JSON.parse(raw);
+        // 当前键为空、纯空白、不可解析或不是对象时才回退旧键；当前键合法时绝不读旧键。
+        parsed = parseStoredObject(storage.getItem(STORAGE_KEY));
+        if (parsed === null) parsed = parseStoredObject(storage.getItem('tianpuleshi.study.v1'));
       }
     } catch (error) {
       parsed = null;
@@ -425,12 +613,29 @@
       if (!storage || typeof storage.setItem !== 'function' || typeof storage.getItem !== 'function') {
         return false;
       }
+      var before = storage.getItem(STORAGE_KEY);
       var data = JSON.stringify(state);
       storage.setItem(STORAGE_KEY, data);
-      if (storage.getItem(STORAGE_KEY) !== data) return false;
-      lastSnapshot = data;
-      persistent = true;
-      return true;
+      var back = storage.getItem(STORAGE_KEY);
+      if (back === data) {
+        lastSnapshot = data;
+        persistent = true;
+        return true;
+      }
+      // 读回既不是本次写入、也不是写入前旧快照：可能是另一标签页并发写入。
+      // 仅当读回是合法且含已知状态字段的本应用快照时采纳并合并，保持持久化可用；
+      // 读回为空或仍等于旧快照（静默丢写）则按写入失败降级。
+      if (back !== before) {
+        var remote = parseAppSnapshot(back);
+        if (remote !== null) {
+          var baseParsed = parseAppSnapshot(before);
+          state = mergeStates(baseParsed ? sanitize(baseParsed) : null, state, sanitize(remote));
+          lastSnapshot = back;
+          persistent = true;
+          return true;
+        }
+      }
+      return false;
     } catch (error) {
       return false;
     }
@@ -447,8 +652,8 @@
 
   /* ---------- 课程与任务 ---------- */
 
-  // 只在分组内部推进：当前课已完成且完成日早于今天，且今天不是手动选课时，
-  // 顺延到该组后面第一门未完成课；后面没有未完成课时保持原课。
+  // 只在分组内部推进：当前课已完成且完成日早于今天（未来完成日视为可前移），
+  // 且今天不是手动选课时，顺延到该组后面第一门未完成课；后面没有未完成课时保持原课。
   function advanceGroup(group) {
     var day = today();
     var ids = groups[group];
@@ -459,7 +664,8 @@
     if (state.manualOn[group] === day) return false;
     if (!isLessonCompleteIn(state, current)) return false;
     var finishedOn = state.completedOn[String(current)];
-    if (!finishedOn || finishedOn >= day) return false;
+    // 正常完成日当天不前移；完成日晚于今天（系统时钟先超前再校正）按已完成处理，避免长期冻结。
+    if (!finishedOn || finishedOn === day) return false;
     var next = null;
     for (var i = at + 1; i < ids.length; i++) {
       if (!isLessonCompleteIn(state, ids[i])) {

@@ -14,6 +14,10 @@
     'recent', 'positions', 'stars', 'items', 'seq', 'reviews', 'look', 'cardNew'
   ];
   var ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|z|[+-]\d{2}:?\d{2})?)?$/;
+  var DATE_RE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
+  var ITEM_KEY_RE = /^([1-9][0-9]*)-([wp])([0-9]+)$/;
+  var POSITION_KEY_RE = /^([1-9][0-9]*)-([0-2])$/;
+  var STAR_KEY_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
   /* ---------- 基础工具 ---------- */
 
@@ -60,6 +64,10 @@
     return null;
   }
 
+  function isEnvelope(value) {
+    return isPlainObject(value) && value.format === FORMAT && value.version === VERSION && isPlainObject(value.state);
+  }
+
   function looksLikeState(value) {
     if (!isPlainObject(value)) return false;
     for (var i = 0; i < STATE_KEYS.length; i++) {
@@ -70,6 +78,8 @@
 
   // 允许传入 state 或带 state 的备份信封；真正的 state 不含 state 键，不会被误拆。
   function extractState(value) {
+    // 标准信封优先按 format/version/state 识别，避免信封顶层携带同名状态键时被误当成 state。
+    if (isEnvelope(value)) return value.state;
     if (isPlainObject(value) && isPlainObject(value.state) && !looksLikeState(value)) {
       return value.state;
     }
@@ -82,6 +92,66 @@
 
   function stringOr(value, fallback) {
     return typeof value === 'string' ? value : fallback;
+  }
+
+  // 与 store.js 的 toInteger 同语义：整数数字或纯数字字符串，其余返回 null。
+  function toInteger(value) {
+    if (typeof value === 'number') {
+      return isFinite(value) && Math.floor(value) === value ? value : null;
+    }
+    if (typeof value === 'string') {
+      var text = value.replace(/^\s+|\s+$/g, '');
+      if (/^[0-9]+$/.test(text)) return parseInt(text, 10);
+    }
+    return null;
+  }
+
+  // backup-sync 是纯模块，不加载课程数据；这里沿用 store.js 在无课程数据时的默认分组区间：
+  // 商务 1-12 与汇报专项 19-24，日常 13-18。若页面课程数据变更，此默认推导不感知。
+  function lessonGroupOf(id) {
+    return id >= 13 && id <= 18 ? 'daily' : 'business';
+  }
+
+  function isKnownLesson(id) {
+    return typeof id === 'number' && isFinite(id) && Math.floor(id) === id && id >= 1 && id <= 24;
+  }
+
+  function toLessonId(value) {
+    var n = toInteger(value);
+    return n !== null && isKnownLesson(n) ? n : null;
+  }
+
+  function toGroupLessonId(value, group) {
+    var n = toInteger(value);
+    if (n === null || !isKnownLesson(n)) return null;
+    return lessonGroupOf(n) === group ? n : null;
+  }
+
+  function toTaskId(value) {
+    var n = toInteger(value);
+    return n !== null && n >= 0 && n <= 2 ? n : null;
+  }
+
+  // 严格校验本地日期 YYYY-MM-DD（含真实存在的日历日），与 store.js isValidDateString 对齐。
+  function isValidDateString(text) {
+    if (typeof text !== 'string') return false;
+    var m = DATE_RE.exec(text);
+    if (!m) return false;
+    var y = parseInt(m[1], 10);
+    var mo = parseInt(m[2], 10);
+    var d = parseInt(m[3], 10);
+    if (y < 1970 || y > 9999) return false;
+    var date = new Date(Date.UTC(y, mo - 1, d, 12, 0, 0, 0));
+    return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
+  }
+
+  function pad2(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
+  function todayText() {
+    var date = new Date();
+    return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
   }
 
   // 合法的 ISO 8601 字符串（允许仅日期），否则返回空串。
@@ -118,34 +188,158 @@
     var manualRaw = isPlainObject(raw.manualOn) ? raw.manualOn : {};
     var lookRaw = isPlainObject(raw.look) ? raw.look : {};
     var cardRaw = isPlainObject(raw.cardNew) ? raw.cardNew : {};
+    var today = todayText();
+
+    // 当前组：显式合法值优先；否则按默认课程区间从 lesson 推导，与 store.sanitize 一致。
+    var topLesson = toLessonId(raw.lesson);
+    var group = raw.group === 'business' || raw.group === 'daily' ? raw.group : null;
+    if (group === null && topLesson !== null) group = lessonGroupOf(topLesson);
+    if (group === null) group = 'business';
+
+    // 各组当前课：只接受该组默认区间内的整数课号，否则回退该组默认课号。
+    var businessLesson = toGroupLessonId(lessonsRaw.business, 'business');
+    var dailyLesson = toGroupLessonId(lessonsRaw.daily, 'daily');
+
+    // days：仅保留合法 YYYY-MM-DD，去重后升序排序。
+    var days = [];
+    if (Array.isArray(raw.days)) {
+      for (var di = 0; di < raw.days.length; di++) {
+        var dayValue = raw.days[di];
+        if (isValidDateString(dayValue) && days.indexOf(dayValue) === -1) days.push(dayValue);
+      }
+      days.sort();
+    }
+
+    // done：课程键须为已知课号，任务编号仅保留 0/1/2，去重后升序排序；空列表不保留。
+    var done = {};
+    if (isPlainObject(raw.done)) {
+      var doneKeys = Object.keys(raw.done);
+      for (var dk = 0; dk < doneKeys.length; dk++) {
+        var doneKey = doneKeys[dk];
+        var doneId = toLessonId(doneKey);
+        if (doneId === null || !Array.isArray(raw.done[doneKey])) continue;
+        var doneList = [];
+        for (var dt = 0; dt < raw.done[doneKey].length; dt++) {
+          var taskId = toTaskId(raw.done[doneKey][dt]);
+          if (taskId !== null && doneList.indexOf(taskId) === -1) doneList.push(taskId);
+        }
+        if (doneList.length) {
+          doneList.sort(function (a, b) { return a - b; });
+          setOwn(done, String(doneId), doneList);
+        }
+      }
+    }
+
+    // completedOn：只保留合法日期值（不要求课程已完成，课程完成态由 done 表达）。
+    var completedOn = {};
+    if (isPlainObject(raw.completedOn)) {
+      var completedKeys = Object.keys(raw.completedOn);
+      for (var ck = 0; ck < completedKeys.length; ck++) {
+        var completedKey = completedKeys[ck];
+        if (isValidDateString(raw.completedOn[completedKey])) {
+          setOwn(completedOn, completedKey, raw.completedOn[completedKey]);
+        }
+      }
+    }
+
+    // manualOn：仅保留合法日期字符串。
+    var manualOn = {
+      business: isValidDateString(manualRaw.business) ? manualRaw.business : '',
+      daily: isValidDateString(manualRaw.daily) ? manualRaw.daily : ''
+    };
+
+    // recent / positions：键与取值均按 store.sanitize 规则校验。
+    var recent = {};
+    if (isPlainObject(raw.recent)) {
+      var recentKeys = Object.keys(raw.recent);
+      for (var rk = 0; rk < recentKeys.length; rk++) {
+        var recentKey = recentKeys[rk];
+        var recentTask = toTaskId(raw.recent[recentKey]);
+        if (toLessonId(recentKey) !== null && recentTask !== null) setOwn(recent, recentKey, recentTask);
+      }
+    }
+    var positions = {};
+    if (isPlainObject(raw.positions)) {
+      var posKeys = Object.keys(raw.positions);
+      for (var pk = 0; pk < posKeys.length; pk++) {
+        var posKey = posKeys[pk];
+        var pm = POSITION_KEY_RE.exec(posKey);
+        if (!pm) continue;
+        var posLesson = parseInt(pm[1], 10);
+        if (!isKnownLesson(posLesson)) continue;
+        var posValue = toInteger(raw.positions[posKey]);
+        if (posValue === null || posValue < 0) continue;
+        setOwn(positions, posLesson + '-' + pm[2], posValue);
+      }
+    }
+
+    // stars：按输入顺序去重，不排序（收藏顺序有语义）；只保留合法收藏键。
+    var stars = [];
+    if (Array.isArray(raw.stars)) {
+      for (var si = 0; si < raw.stars.length; si++) {
+        var star = raw.stars[si];
+        if (typeof star === 'string' && STAR_KEY_RE.test(star) && stars.indexOf(star) === -1) stars.push(star);
+      }
+    }
+
+    // items：键须符合词句键格式且属于已知课号；due 非法回退今天，stage 夹在 0..5，seq 为非负整数。
+    var items = {};
+    if (isPlainObject(raw.items)) {
+      var itemKeys = Object.keys(raw.items);
+      for (var ik = 0; ik < itemKeys.length; ik++) {
+        var itemKey = itemKeys[ik];
+        var im = ITEM_KEY_RE.exec(itemKey);
+        if (!im) continue;
+        var itemLesson = parseInt(im[1], 10);
+        if (!isKnownLesson(itemLesson)) continue;
+        var itemRaw = raw.items[itemKey];
+        if (!isPlainObject(itemRaw)) continue;
+        var due = isValidDateString(itemRaw.due) ? itemRaw.due : today;
+        var stage = toInteger(itemRaw.stage);
+        if (stage === null || stage < 0) stage = 0;
+        if (stage > 5) stage = 5;
+        var seq = toInteger(itemRaw.seq);
+        if (seq === null || seq < 0) seq = 0;
+        setOwn(items, itemKey, { due: due, stage: stage, seq: seq });
+      }
+    }
+
+    // look：outfit 0..5、pose 0..4，非整数或越界回退默认值；cardNew.count 仅接受非负整数。
+    var outfit = lookRaw.outfit;
+    if (!(typeof outfit === 'number' && isFinite(outfit) && Math.floor(outfit) === outfit && outfit >= 0 && outfit <= 5)) outfit = 0;
+    var pose = lookRaw.pose;
+    if (!(typeof pose === 'number' && isFinite(pose) && Math.floor(pose) === pose && pose >= 0 && pose <= 4)) pose = 1;
+    var cardCount = cardRaw.count;
+    if (!(typeof cardCount === 'number' && isFinite(cardCount) && Math.floor(cardCount) === cardCount && cardCount >= 0)) cardCount = 0;
+
+    // reviews 接受整数或纯数字字符串，负数/非数字回退 0；seq 保持仅接受数字。
+    var reviewsValue = toInteger(raw.reviews);
+    if (reviewsValue === null) reviewsValue = 0;
 
     var out = {
-      lesson: numberOr(raw.lesson, 1),
-      group: raw.group === 'daily' ? 'daily' : 'business',
+      lesson: topLesson !== null ? topLesson : 1,
+      group: group,
       lessons: {
-        business: numberOr(lessonsRaw.business, 1),
-        daily: numberOr(lessonsRaw.daily, 13)
+        business: businessLesson !== null ? businessLesson : 1,
+        daily: dailyLesson !== null ? dailyLesson : 13
       },
-      manualOn: {
-        business: stringOr(manualRaw.business, ''),
-        daily: stringOr(manualRaw.daily, '')
-      },
-      days: Array.isArray(raw.days) ? cloneValue(raw.days) : [],
-      done: isPlainObject(raw.done) ? cloneValue(raw.done) : {},
-      completedOn: isPlainObject(raw.completedOn) ? cloneValue(raw.completedOn) : {},
-      recent: isPlainObject(raw.recent) ? cloneValue(raw.recent) : {},
-      positions: isPlainObject(raw.positions) ? cloneValue(raw.positions) : {},
-      stars: Array.isArray(raw.stars) ? cloneValue(raw.stars) : [],
-      items: isPlainObject(raw.items) ? cloneValue(raw.items) : {},
+      manualOn: manualOn,
+      days: days,
+      done: done,
+      completedOn: completedOn,
+      recent: recent,
+      positions: positions,
+      stars: stars,
+      items: items,
       seq: numberOr(raw.seq, 0),
-      reviews: numberOr(raw.reviews, 0),
+      reviews: reviewsValue,
       look: {
-        outfit: numberOr(lookRaw.outfit, 0),
-        pose: numberOr(lookRaw.pose, 1)
+        outfit: outfit,
+        pose: pose
       },
       cardNew: {
         day: stringOr(cardRaw.day, ''),
-        count: numberOr(cardRaw.count, 0)
+        count: cardCount
       }
     };
     return cloneValue(out);
@@ -159,32 +353,26 @@
   /* ---------- 摘要 ---------- */
 
   function summarizeState(state) {
-    var raw = isPlainObject(state) ? state : {};
-    var items = isPlainObject(raw.items) ? raw.items : {};
-    var done = isPlainObject(raw.done) ? raw.done : {};
-    var doneKeys = Object.keys(done);
+    // 摘要始终基于规范化后的状态统计：days 有序、done/stars 去重，避免 raw 畸形字段多算或日期取错。
+    var s = canonicalState(state);
+    var doneKeys = Object.keys(s.done);
     var doneTasks = 0;
     var completedLessons = 0;
     for (var i = 0; i < doneKeys.length; i++) {
-      var list = done[doneKeys[i]];
-      if (!Array.isArray(list)) continue;
+      var list = s.done[doneKeys[i]];
       doneTasks += list.length;
       if (list.indexOf(0) !== -1 && list.indexOf(1) !== -1 && list.indexOf(2) !== -1) {
         completedLessons += 1;
       }
     }
-    var reviews = Number(raw.reviews);
-    if (!isFinite(reviews)) reviews = 0;
-    var stars = Array.isArray(raw.stars) ? raw.stars : [];
-    var days = Array.isArray(raw.days) ? raw.days : [];
     return {
-      learned: Object.keys(items).length,
+      learned: Object.keys(s.items).length,
       doneTasks: doneTasks,
       completedLessons: completedLessons,
-      reviews: reviews,
-      stars: stars.length,
-      studyDays: days.length,
-      lastDay: days.length ? days[days.length - 1] : ''
+      reviews: s.reviews,
+      stars: s.stars.length,
+      studyDays: s.days.length,
+      lastDay: s.days.length ? s.days[s.days.length - 1] : ''
     };
   }
 
@@ -240,7 +428,7 @@
 
   function resolveExportedAt(explicit, source) {
     if (explicit !== undefined) return normalizeIso(explicit);
-    if (isPlainObject(source) && !looksLikeState(source)) return normalizeIso(source.exportedAt);
+    if (isPlainObject(source) && (isEnvelope(source) || !looksLikeState(source))) return normalizeIso(source.exportedAt);
     return '';
   }
 
@@ -256,7 +444,8 @@
     var localMs = localExportedAt ? Date.parse(localExportedAt) : NaN;
     var remoteMs = remoteExportedAt ? Date.parse(remoteExportedAt) : NaN;
     var bothTimes = isFinite(localMs) && isFinite(remoteMs);
-    var timeDiffMinutes = bothTimes ? Math.round((remoteMs - localMs) / 6000) / 10 : null;
+    // 保留 1 位小数但向下截断（不四舍五入），保证 |diff| < 60s 时展示值 < 1，与“不足 1 分钟”理由一致。
+    var timeDiffMinutes = bothTimes ? Math.trunc((remoteMs - localMs) / 6000) / 10 : null;
     var newer;
     var reasons;
 
@@ -308,6 +497,8 @@
     var raw = state;
     var s = canonicalState(raw);
     if (s.lesson !== 1) return true;
+    if (s.group !== 'business') return true;
+    if (s.lessons.business !== 1 || s.lessons.daily !== 13) return true;
     if (Object.keys(s.items).length > 0) return true;
     if (s.days.length > 0) return true;
     if (s.stars.length > 0) return true;
